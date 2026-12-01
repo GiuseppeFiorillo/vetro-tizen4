@@ -10,5 +10,8 @@
   <ItemGroup>
     <!-- Only the pure logic: no P/Invoke, so it runs on a desktop. -->
     <Compile Include="../src/Core/*.cs" Link="Core/%(Filename)%(Extension)" />
+    <!-- UinputHome is compiled but its Linux P/Invokes are not called by host tests. -->
+    <Compile Include="../src/Native/Libc.cs" Link="Native/Libc.cs" />
+    <Compile Include="../src/Native/UinputVolume.cs" Link="Native/UinputVolume.cs" />
   </ItemGroup>
 </Project>

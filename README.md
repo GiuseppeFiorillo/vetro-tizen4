@@ -4,7 +4,7 @@
 
 A fork of [Vetro](https://github.com/andrearicci93/vetro) for Samsung's 2018 Kant-M2 TVs. Manage installed apps, privacy settings and remote shortcuts from a browser, with an optional lightweight launcher and a root daemon that can start automatically with the TV.
 
-This fork has been tested on **Samsung QE49Q6FNA, Tizen 4, firmware T-KTM2DEUC-1400.2**. Other Tizen 4 models and firmware versions have not been validated. For newer TVs, start with the [upstream compatibility reports](https://github.com/andrearicci93/vetro#compatibility), including the Q60B startup findings and community model reports. Upstream currently has no root method for Tizen 10; this fork’s Kant-M2 USB route does not add support for it.
+This fork has been tested on **Samsung QE49Q6FNA, Tizen 4, firmware T-KTM2DEUC-1400.2**. Other Tizen 4 models and firmware versions have not been validated. For newer TVs, start with the [upstream project](https://github.com/andrearicci93/vetro).
 
 [Installation](app/docs/INSTALLATION.md) · [Root persistence](kant-m2-root/README.md) · [Development](docs/DEVELOPMENT.md) · [Security](SECURITY.md)
 
@@ -24,7 +24,11 @@ Privileged features need an existing root context. Installing the Vetro package 
 
 The Tizen 4 port adds Node 4 compatibility, older registry and filesystem layouts, a `netcoreapp2.0` launcher running through Samsung's `corerun`, and legacy tuner/input actions. The `netcoreapp3.1` launcher build is retained for firmware that provides `dotnet`.
 
-The launcher can start on the tested TV, but its **Samsung Home button is not reliable on Tizen 4**. Experimental workarounds have been removed; it uses the original upstream launch command. Keep the launcher disabled if you require the normal Home-key behavior. HbbTV is a separate, optional setting and does not need to be disabled to install or run Vetro.
+**0.7.3** includes the upstream 0.7.1–0.7.3 changes adapted for Tizen 4, including Inputs, settings-file export/import, performance mode, screen-off shortcuts, task CPU readings, privacy controls and launcher/tuner/update fixes. Live TV source selection, channel switching, Guide/EPG and the HbbTV key handoff were checked on the reference TV. See the [0.7.3 release notes](docs/RELEASE-0.7.3.md) for validation and remaining limitations.
+
+Vetro Live TV includes a corerun 2.0 build compiled against the Kant-M2 firmware’s broadcast client, alongside the 3.1 build. **Guide/EPG** opens the guide; **Up** hands control to HbbTV. **CH+/−, Guide/EPG or Info** return to Vetro, where Right opens the channel pad and OK opens the channel list. HbbTV is not disabled by this handoff.
+
+**Not included yet:** upstream Quick boot and the early/full firmware-update lock. Quick boot is deferred to a future update and must be reconciled with the existing Kant-M2 boot hook before enabling it. This release's firmware switch only changes Samsung's Auto update setting; it does not block all firmware-update routes. The Tizen 10 `vddebugmenu` root backend is outside this fork's scope. The existing boot hook, root daemon and signed update channel remain unchanged.
 
 The boot hook has been observed starting the root daemon after a cold boot without the USB stick on the tested TV. This is a result for that device and firmware, not a guarantee for other sets. Memory figures and compatibility reports in inherited upstream documents refer to their stated hardware; they are not performance claims for this port.
 

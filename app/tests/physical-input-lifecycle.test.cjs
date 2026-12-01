@@ -35,6 +35,7 @@ function fixture(options={}){
         });
         commands.push(command);return Promise.resolve({exit_code:0});
     },event=>events.push(event));
+    bridge.runtime=()=>context.module.exports.inputRuntime(()=>true);
     function peer(server){
         const command=commands.find(value=>value.includes("'127.0.0.1' '"+server.port+"'"));
         assert.ok(command,'helper launch uses the owning listener');

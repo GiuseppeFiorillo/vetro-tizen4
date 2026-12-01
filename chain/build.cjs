@@ -17,22 +17,24 @@ const DIST = path.join(__dirname, 'dist');
 // no use for the .NET helpers. The launcher does: the dashboard reports it as "not in this
 // package" unless the assemblies and the res/ images are installed with Vetro. Both builds
 // are shipped; dock.js picks the one this TV's runtime can start.
-function nativeDockFiles() {
+function nativeFiles() {
     const dockDir = path.join(APP, 'native', 'dock');
     const files = ['tvlauncher-dotnet.dll', 'tvlauncher-dotnet.runtimeconfig.json',
         'tvlauncher-dotnet-2.0.dll', 'tvlauncher-dotnet-2.0.runtimeconfig.json']
         .filter(name => fs.existsSync(path.join(dockDir, name)))
         .map(name => ({uri: encodeURIComponent('native/dock/' + name), data: fs.readFileSync(path.join(dockDir, name))}));
-    const resRoot = path.join(ROOT, 'dock', 'res');
-    (function walk(dir, rel) {
-        fs.readdirSync(dir).sort().forEach(name => {
-            const full = path.join(dir, name), next = rel ? rel + '/' + name : name;
-            if (fs.statSync(full).isDirectory()) walk(full, next);
-            else if (/\.(png|tsv)$/.test(name)) {
-                files.push({uri: encodeURIComponent('native/dock/res/' + next), data: fs.readFileSync(full)});
-            }
-        });
-    })(resRoot, '');
+    for (const name of ['vetro-tuner.dll', 'vetro-tuner.runtimeconfig.json', 'vetro-tuner-2.0.dll', 'vetro-tuner-2.0.runtimeconfig.json']) {
+        files.push({uri: encodeURIComponent('native/tuner/' + name), data: fs.readFileSync(path.join(APP, 'native/tuner', name))});
+    }
+    for (const name of ['SamsungTvRemoteInputAgent-2.0.dll', 'SamsungTvRemoteInputAgent.LICENSE']) {
+        files.push({uri: encodeURIComponent('payload/' + name), data: fs.readFileSync(path.join(ROOT, 'rooting', 'payload', name))});
+    }
+    const {nativeResources} = require('../app/build.cjs');
+    for (const part of ['dock', 'tuner']) {
+        for (const file of nativeResources(part)) {
+            files.push({uri: encodeURIComponent(file.name), data: fs.readFileSync(file.source)});
+        }
+    }
     return files;
 }
 
@@ -52,7 +54,7 @@ function collectChainFiles() {
 
     // The public profile filters native/ out of the base list; put the launcher back.
     const present = new Set(files.map(file => decodeURIComponent(file.uri)));
-    nativeDockFiles().forEach(file => {
+    nativeFiles().forEach(file => {
         if (!present.has(decodeURIComponent(file.uri))) { files.push(file); present.add(decodeURIComponent(file.uri)); }
     });
 

@@ -45,7 +45,10 @@ function buildBundle(privatePem) {
     });
     const text = JSON.stringify(manifest);
     const signature = crypto.sign('RSA-SHA256', Buffer.from(text), privatePem).toString('base64');
-    return { info, raw: JSON.stringify({ format: updater.FORMAT, v: 1, manifest: text, signature, files: body }) };
+    const raw = JSON.stringify({ format: updater.FORMAT, v: 1, manifest: text, signature, files: body });
+    // The installed 0.5.0 dashboard receiver limits the serialized POST body.
+    if (Buffer.byteLength(raw) > 8 * 1024 * 1024) throw new Error('Signed update exceeds the 0.5.0 receiver limit of 8 MiB');
+    return { info, raw };
 }
 
 function build(folder) {

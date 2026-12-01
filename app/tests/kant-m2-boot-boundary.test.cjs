@@ -1,0 +1,12 @@
+'use strict';
+const assert = require('assert').strict;
+const fs = require('fs');
+const qw = require('../service/quick-wins.js');
+const backup = require('../service/settings-backup.js');
+const text = fs.readFileSync(require.resolve('../service/quick-wins.js'), 'utf8');
+assert.ok(!qw.IDS.includes('quickboot'));
+assert.ok(!backup.WIN_IDS.includes('quickboot'));
+assert.ok(!/parseinfo\.sh|VETRO_UPDATE_LOCK_HOOK|STANDALONE|fwHookInstallScript/.test(text), 'privacy controls never replace the Kant-M2 boot hook');
+assert.ok(!qw.wantedMasks({firmware: true}).length, 'Auto update remains a menu setting, not a full firmware lock');
+assert.ok(!require('../service/dashboard.js')().includes('data-win-switch="quickboot"'));
+console.log('PASS Kant-M2 boot boundary: no upstream boot-hook replacement, Quick boot or firmware guard');

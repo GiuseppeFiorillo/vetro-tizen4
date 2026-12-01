@@ -1,0 +1,20 @@
+'use strict';
+const assert = require('assert').strict;
+const fs = require('fs');
+const path = require('path');
+const physical = require('../service/physical-input.js');
+const report = require('../service/diagnostic-report.js');
+const program = fs.readFileSync(path.join(__dirname, '../../dock/src/Program.cs'), 'utf8');
+assert.ok(program.includes('OutputPickerModel.UseRawBluetoothVolume(output, HasKeyTool)'));
+const start = program.indexOf('if (OutputPickerModel.UseRawBluetoothVolume');
+const end = program.indexOf('string native = key == Command.VolUp', start);
+const branch = program.slice(start, end);
+assert.ok(branch.includes('LegacyBluetoothVolume.TryPress(key)') && /return;/.test(branch), 'raw route ends without a second key or a master-volume write');
+assert.ok(!branch.includes('Sound.TrySetVolume') && !branch.includes('KeyCommand('));
+const devices = physical.devices('I: Bus=0005 Vendor=04e8 Product=2075 Version=0001\nN: Name="Vetro Volume"\nH: Handlers=event99\nB: EV=3\nB: KEY=1\n');
+assert.ok(devices.every(d => !d.selectable), 'the helper never grabs the injected device');
+(async () => {
+    const d = await report.collect({launcher: () => ({keyLog: '10:00:00.001 volume: bluetooth raw key 68 emitted\n10:00:00.002 volume: bluetooth raw key 66 unavailable (open failed)'})}, 100);
+    assert.deepEqual(d.sections.launcher.data.events, ['volume: bluetooth raw key 68 emitted', 'volume: bluetooth raw key 66 unavailable (open failed)']);
+    console.log('PASS Bluetooth volume: legacy route, no duplicate/master fallback, no input loop, report keeps emission/failure');
+})().catch(e => { console.error(e); process.exitCode = 1; });

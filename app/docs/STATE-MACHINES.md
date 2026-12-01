@@ -72,7 +72,7 @@ Reachable invalid states found:
 
 ### SM-2 SDB tunnel and command queue
 
-`agentExecute` runs commands one at a time through a serial queue (max 32 pending). States: queue empty, command running, queue full (new calls rejected with "TV is busy; try again in a few seconds"). A command that exceeds its timeout rejects and the queue continues. The tunnel (`sdb-tunnel.js`) is a TCP relay with one upstream sdbd connection per client; closing the client closes the upstream (tested in `rooting/tests`, "closing the client tears down its upstream sdbd connection"). No invalid state reached.
+`agentExecute` runs commands one at a time through a serial queue (max 32 pending). States: queue empty, command running, queue full (new calls rejected with "TV is busy; try again in a few seconds"). A command that exceeds its timeout rejects and the queue continues. The tunnel (`sdb-tunnel.js`) multiplexes admitted clients over one upstream sdbd connection. Closing a client removes its streams and queued packets; closing the tunnel destroys clients and the upstream. This fork does not use upstream's idle-release timer: the shared connection remains held until reset or shutdown. Handshake timeout, stale-socket isolation and CNXN/OPEN/WRTE ordering are covered by `rooting/tests/sdb-tunnel.test.cjs`.
 
 ### SM-3 MQTT bridge
 

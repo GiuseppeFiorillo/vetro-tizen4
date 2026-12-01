@@ -9,13 +9,19 @@ namespace Launcher.Native
     /// </summary>
     internal static class Libc
     {
+        [DllImport("libdl.so.2")] public static extern IntPtr dlopen(string name, int flags);
+        [DllImport("libdl.so.2")] public static extern IntPtr dlsym(IntPtr handle, string symbol);
         private const string C = "libc.so.6";
         public const int O_RDONLY = 0;
         public const int O_RDWR = 2;
         public const int O_NONBLOCK = 0x800;   // Linux (ARM and x86)
         public const int O_WRONLY = 1;
-        public const int EAGAIN = 11;
+        // inotify (Linux, the same values on ARM and x86): IN_NONBLOCK is O_NONBLOCK; a node created, renamed in or given new permissions.
+        public const int IN_NONBLOCK = 0x800;
+        public const uint IN_ATTRIB = 0x4, IN_MOVED_TO = 0x80, IN_CREATE = 0x100;
+        public const int PR_SET_DUMPABLE = 4;
 
+        [DllImport(C, SetLastError = true)] public static extern int prctl(int option, IntPtr arg2, IntPtr arg3, IntPtr arg4, IntPtr arg5);
         [DllImport(C, SetLastError = true)] public static extern int setenv(string name, string value, int overwrite);
         [DllImport(C, SetLastError = true)] public static extern int mkfifo(string path, uint mode);
         [DllImport(C, SetLastError = true)] public static extern int open(string path, int flags);
@@ -27,6 +33,13 @@ namespace Launcher.Native
         [DllImport(C, SetLastError = true)] public static extern int unlink(string path);
         [DllImport(C, SetLastError = true)] public static extern int kill(int pid, int sig);
         [DllImport(C, SetLastError = true)] public static extern int chmod(string path, uint mode);
+        [DllImport(C, SetLastError = true)] public static extern int setxattr(string path, string name, byte[] value, UIntPtr size, int flags);
         [DllImport(C)] public static extern int system(string command);
+        [DllImport(C, SetLastError = true)] public static extern int inotify_init1(int flags);
+        [DllImport(C, SetLastError = true)] public static extern int inotify_add_watch(int fd, string path, uint mask);
+        [DllImport(C, SetLastError = true)] public static extern int ioctl(int fd, uint request, int value);
+        [DllImport(C, SetLastError = true, EntryPoint = "ioctl")] public static extern int ioctlString(int fd, uint request, string value);
+        [DllImport(C, SetLastError = true, EntryPoint = "ioctl")] public static extern int ioctlNone(int fd, uint request);
+        [DllImport(C, SetLastError = true)] public static extern int usleep(uint microseconds);
     }
 }

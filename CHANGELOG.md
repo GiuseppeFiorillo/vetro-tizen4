@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.7.3 — Tizen 4 / Kant-M2 — 2026-12-01
+
+- Port upstream 0.7.1–0.7.3 while retaining the Tizen 4 runtime, root daemon, boot hook and fork-only signed update channel.
+- Fix the Live TV source tile using the firmware's csfs source icons. Add real uinput key delivery for the launcher/pad where Samsung's window-manager injection silently does nothing.
+- Reserve Up while watching for HbbTV; Guide/EPG opens Vetro's guide. CH+/−, Guide/EPG and Info can return to Vetro even when HbbTV retains focus, restoring the channel pad (Right) and channel list (OK). Update the dashboard's key instructions accordingly.
+- Include upstream source filtering, WebP source-image fallbacks, screen-state shortcut conditions, TV-Store startup controls, launcher crash handling and SDB protocol guards. Keep the fork's SDB no-idle policy.
+- Quick boot and the early/full firmware-update lock are **not included**. Quick boot is deferred to a future update; the Tizen 10 root backend remains out of scope.
+- Hardware checks: Live TV tile, channel tuning, guide and HbbTV handoff on QE49Q6FNA / T-KTM2DEUC-1400.2. Teletext visual confirmation, Bluetooth-volume validation and a full on-TV OTA/rollback cycle remain pending.
+
+See [release notes and limitations](docs/RELEASE-0.7.3.md).
+
+### Earlier local 0.7.1 Bluetooth-volume patch
+
+- On Bluetooth outputs 5/6 without `input_keyevent`, forward Vol+/Vol−/Mute through a dedicated uinput device instead of the window-manager call that returned success without changing the level. Headphone gain, master volume and other audio routes are unchanged.
+- Add emission/cleanup tests and diagnostics. Included in 0.7.3; Bluetooth behavior still needs hardware validation. See [Bluetooth-volume notes](docs/BLUETOOTH-VOLUME-KANT-M2.md).
+
+## 0.7.1 Kant-M2 candidate — 2026-11-26
+
+Port of [upstream v0.7.1](https://github.com/andrearicci93/vetro/releases/tag/v0.7.1), using the exact v0.7.0 → v0.7.1 delta and preserving this fork's Tizen 4 changes. Not yet validated on hardware or published to the update channel.
+
+- Inputs and monitor source layouts; Tizen 4 key injection falls back to D-Bus when `input_keyevent` is absent.
+- Settings-file export/import, Extra performance mode, Remapper “Turn off screen”, task CPU readings and MQTT channel sensor.
+- Quick settings groups and Samsung marker handling; reversible remote-support, background-delivery and Wi-Fi-presence controls. Privacy masks are reapplied by Vetro, not by replacing the TV boot hook.
+- Launcher Back-release, lifecycle, screen-volume and plugin fixes; DLL-change detection hashes the active 2.0 or 3.1 launcher.
+- Tuner input/focus hardening and atomic channel-file writes compatible with .NET Core 2.0; updater file-loop and service-restart fixes.
+- Headphone volume fix: wired headphones (13), line out (14), USB headset (15) and Auracast (19) use Samsung's route-specific volume handling, as Bluetooth and receiver outputs already do. Speaker/Wi-Fi routing is unchanged.
+- Retained: chain root daemon, Kant-M2 boot hook, corerun 2.0, legacy network reader, fork OTA key/feed and shell revision 1. Excluded: upstream Quick boot, early/full firmware-update lock and Tizen 10 rooting.
+
+Details and hardware checklist: [PORTING-0.7.1](docs/PORTING-0.7.1.md).
+
 ## 0.5.0 — 2026-11-06
 
 > **Republished (7 Nov 2026, twice).** The first 0.5.0 build had pairing always on. On a Samsung Q8F (Tizen 9, firmware 1300.9) the Vetro app on the TV could not reach the service, so the pairing code never appeared and the dashboard could not be opened. This republished 0.5.0 makes pairing automatic (open until the TV app is seen), keeps readable refusals on the TV screen (**"Refused this screen"** with the address and Origin the service saw) and fixes the TV's address list on some Node versions. **If you installed 0.5.0 before this note, reinstall with Apps2Samsung**: in-place update does not offer it, because the version number is the same. The two builds differ only by their source revision in the diagnostics report. Not yet tried on a Q8F; reports welcome.

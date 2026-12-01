@@ -84,17 +84,23 @@ var TELEMETRY_UNITS = [
 var TELEMETRY_ACTIVATORS = ['org.tizen.pisa-service.path', 'acr.path'];
 // Process names as ps comm shows them (15 characters at most). adagentd and
 // ACRService are the Kant-M2 names; the Q80A names stay for the other models.
-var TELEMETRY_PROCS = ['canalysis-daemo', 'pisa-service', 'adagent-servic', 'adagentd', 'ACRService',
+var TELEMETRY_PROCS = ['abnormal_user_b', 'issue_report_ag', 'media-analytics', 'contents-cognit', 'screen-analysis', 'psid-checker', 'canalysis-daemo', 'pisa-service', 'adagent-servic', 'adagentd', 'ACRService',
     'contents-recogn', 'mirroring-recog', 'contents-ui-det', 'contents-ott-de', 'kpi-logging',
     'emergencyLogTr', 'devicetracker', 'vision-data-rec'];
 var TELEMETRY_HOST = 'lcprd1.samsungcloudsolution.net';
+// 0.7.1: keep restartable collectors masked at runtime. data-service is deliberately
+// only stopped: masking its D-Bus activation would make callers wait for a timeout.
+var TELEMETRY_MASK = ['contents-recognition-service', 'mirroring-recognition-manager', 'contents-ui-detector-service',
+    'kpi-logging', 'emergency-log-transmitter', 'devicetracker', 'abnormal_user_behavior', 'issue_report_agent',
+    'media-analytics-service', 'contents-cognition-service-manager', 'screen-analysis-service-manager', 'psid-checker']
+    .map(function (u) { return u + '.service'; });
 // The brake directory does not exist on the Kant-M2 until Vetro creates it:
 // without it touch fails and the units' ConditionPathExists never matches.
 // A kill before systemd has finished a stop looks like a crash to Restart=always
 // and starts the unit again, so the script waits for every stop job first.
 var TELEMETRY_STOP_ORDER = TELEMETRY_ACTIVATORS.concat(TELEMETRY_UNITS);
 var TELEMETRY_OFF = 'mkdir -p ' + TELEMETRY_DIR + '\n' +
-    'touch ' + TELEMETRY_BRAKES.join(' ') + ' ' + TELEMETRY_COND + '\n' +
+    'touch ' + TELEMETRY_BRAKES.join(' ') + ' ' + TELEMETRY_COND + '\n' + maskLines(TELEMETRY_MASK) + '\n' +
     'for u in ' + TELEMETRY_STOP_ORDER.join(' ') + '; do systemctl stop --no-block $u 2>/dev/null; done\n' +
     'i=0; while [ $i -lt 20 ]; do busy=0; for u in ' + TELEMETRY_STOP_ORDER.join(' ') +
     '; do s=$(systemctl is-active $u 2>/dev/null); case "$s" in active|activating|deactivating|reloading) busy=1;; esac; done; [ $busy -eq 0 ] && break; sleep 0.5; i=$((i+1)); done\n' +
@@ -103,9 +109,11 @@ var TELEMETRY_OFF = 'mkdir -p ' + TELEMETRY_DIR + '\n' +
     'sleep 1\ntrue';
 // data-service is started again by other components, so it is not started here.
 var TELEMETRY_START = TELEMETRY_UNITS.filter(function (u) { return u !== 'data-service' && u !== 'data-service.service'; });
-var TELEMETRY_ON = 'rm -f ' + TELEMETRY_BRAKES.join(' ') + ' ' + TELEMETRY_COND + '\n' +
+var TELEMETRY_ON = 'for f in ' + TELEMETRY_BRAKES.join(' ') + '; do [ -e "$f" ] || continue; o=$(stat -c %u "$f" 2>/dev/null || ls -ln "$f" 2>/dev/null | awk \'{print $3}\'); ' +
+    '[ "$o" = 0 ] && rm -f "$f"; done\nrm -f ' + TELEMETRY_COND + '\n' +
+    'systemctl unmask --runtime ' + TELEMETRY_MASK.join(' ') + ' >/dev/null 2>&1\n' +
     'systemctl reset-failed 2>/dev/null\n' +
-    'for u in ' + TELEMETRY_START.join(' ') + '; do systemctl start --no-block $u 2>/dev/null; done\n' +
+    'for u in ' + TELEMETRY_START.concat(['abnormal_user_behavior', 'issue_report_agent', 'media-analytics-service', 'contents-cognition-service-manager', 'screen-analysis-service-manager']).join(' ') + '; do systemctl start --no-block $u 2>/dev/null; done\n' +
     'for u in ' + TELEMETRY_ACTIVATORS.join(' ') + '; do systemctl start --no-block $u 2>/dev/null; done\n' +
     'sleep 1\ntrue';
 // AirPlay (see the header). The web app's package id differs between stores and models; its app id always ends like this.
@@ -125,7 +133,37 @@ var AIRPLAY_OFF = 'set -e\ntouch ' + AIRPLAY_FLAGS.join(' ') + '\n' +
     'sleep 1\n' + AIRPLAY_WEB_STOP + '\nsleep 1\ntrue';
 var AIRPLAY_ON = 'rm -f ' + AIRPLAY_FLAGS.join(' ') + '\nsystemctl reset-failed ' + AIRPLAY_UNITS[1] + '.service >/dev/null 2>&1\n' +
     AIRPLAY_UNITS.map(function (u) { return 'systemctl start --no-block ' + u + '.service >/dev/null 2>&1 || true'; }).join('\n') + '\nsleep 1\ntrue';
-var IDS = ['firmware', 'multiscreen', 'ambient', 'telemetry', 'airplay'];
+// Runtime-only privacy masks. Reapplied by Vetro, never by replacing the Kant-M2 boot hook.
+var MASK_WINS = {
+    remotesupport: {units: ['remote-management.service', 'samsung-easy-support.service', 'remote-shop-care-hub.service'], start: []},
+    delivery: {units: ['was-background-update.path', 'was-background-update.service'], start: ['was-background-update.path'],
+        apps: ['org.tizen.was-appsync', 'org.tizen.was-appupdate', 'org.tizen.was-builtinupgrade']},
+    wifipresence: {units: ['wifi-presence.path', 'wifi-presence.service'], start: ['wifi-presence.path', 'wifi-presence.service']}
+};
+var MASK_IDS = Object.keys(MASK_WINS);
+var PKGDB = '/opt/dbspace/.pkgmgr_parser.db';
+var DELIVERY_APPS_SQL = MASK_WINS.delivery.apps.map(function (id) { return "'" + id + "'"; }).join(',');
+function maskLines(units) {
+    return 'systemctl mask --runtime ' + units.join(' ') + ' >/dev/null 2>&1 || for u in ' + units.join(' ') + '; do systemctl mask --runtime $u >/dev/null 2>&1; done; ' +
+        'systemctl stop --no-block ' + units.join(' ') + ' >/dev/null 2>&1';
+}
+function wantedMasks(mine, except) {
+    var units = [];
+    MASK_IDS.forEach(function (id) { if (id !== except && mine[id]) units = units.concat(MASK_WINS[id].units); });
+    return units.filter(function (u, i, all) { return all.indexOf(u) === i; });
+}
+function maskState(id, mine, s) {
+    var w = MASK_WINS[id];
+    var units = w.units.filter(function (u) { var x = s.fwUnits[u]; return x && x.load && x.load !== 'not-found'; });
+    var apps = (w.apps || []).filter(function (a) { return s.apps[a] !== undefined; });
+    if (!units.length && !apps.length) return {status: 'unavailable'};
+    var masked = units.filter(function (u) { return s.fwUnits[u].load === 'masked'; }).length;
+    var running = units.filter(function (u) { var x = s.fwUnits[u]; return /\.service$/.test(u) && (x.active === 'active' || x.active === 'activating'); }).length;
+    var appsOff = apps.filter(function (a) { return s.apps[a]; }).length;
+    return {status: !mine[id] ? 'off' : masked === units.length && appsOff === apps.length && !running ? 'on' : 'partial',
+        units: units.length, masked: masked, running: running, apps: apps.length, appsOff: appsOff};
+}
+var IDS = ['firmware', 'multiscreen', 'ambient', 'telemetry', 'airplay'].concat(MASK_IDS);
 var BOOT_POLL_MS = 10000, BOOT_POLLS = 36, TELEMETRY_RETRY_MS = 45000;
 
 function wrap(s) { return 'echo ' + Buffer.from(s).toString('base64') + ' | base64 -d | sh'; }
@@ -142,6 +180,8 @@ function stop(id) {
 
 var READ = [
     'echo "AU|$(vconftool get ' + AUTOUPDATE + ' 2>&1)"',
+    'systemctl show -p Id -p LoadState -p ActiveState ' + MASK_IDS.reduce(function (all, id) { return all.concat(MASK_WINS[id].units); }, []).join(' ') + ' 2>/dev/null | awk -F= \'/^Id=/{id=$2} /^LoadState=/{l=$2} /^ActiveState=/{print "LS|" id "|" l "|" $2}\'',
+    'sqlite3 -readonly ' + PKGDB + ' "SELECT \'DA|\'||app_id||\'|\'||app_disable FROM package_app_info WHERE app_id IN (' + DELIVERY_APPS_SQL + ');" 2>/dev/null',
     '[ -e ' + MULTISCREEN_FLAG + ' ] && echo "MS|1" || echo "MS|0"',
     running(MULTISCREEN_ID) + ' && echo "MR|1" || echo "MR|0"',
     running(AMBIENT_ID) + ' && echo "AR|1" || echo "AR|0"',
@@ -158,7 +198,7 @@ var READ = [
 // Everything the wins depend on, from one read-only call. A line that is missing stays null.
 function parse(text) {
     var out = {autoupdate: null, multiscreenFlag: null, multiscreenRunning: null, ambientRunning: null, telemetryBrakes: null, telemetryRunning: null,
-        airplayPresent: null, airplayFlag: null, airplayService: null, airplayWeb: null};
+        airplayPresent: null, airplayFlag: null, airplayService: null, airplayWeb: null, fwUnits: {}, apps: {}};
     String(text || '').split('\n').forEach(function (line) {
         var f = line.replace(CR_END_RE, '').split('|');
         if (f[0] === 'AU') { var m = VCONF_INT32_RE.exec(f.slice(1).join('|')); if (m) out.autoupdate = Number(m[1]); }
@@ -171,6 +211,8 @@ function parse(text) {
         else if (f[0] === 'AF') out.airplayFlag = f[1] === '1';
         else if (f[0] === 'AS') out.airplayService = (f[1] || '').trim() === 'active';
         else if (f[0] === 'AW') out.airplayWeb = f[1] === '1';
+        else if (f[0] === 'LS' && f[1]) out.fwUnits[f[1]] = {load: f[2] || '', active: f[3] || ''};
+        else if (f[0] === 'DA' && MASK_WINS.delivery.apps.indexOf(f[1]) >= 0) out.apps[f[1]] = (f[2] || '').trim() === 'true';
     });
     return out;
 }
@@ -209,10 +251,13 @@ Wins.prototype.load = function () {
         return {
             hbbtv: o.hbbtv === true, ambient: o.ambient === true, telemetry: o.telemetry === true, telemetryDns: o.telemetryDns === true, airplay: o.airplay === true,
             telemetryBoot: typeof o.telemetryBoot === 'string' ? o.telemetryBoot : null,
+            telemetryDnsWasOn: o.telemetryDnsWasOn === true,
             autoupdatePrevious: Number.isInteger(o.autoupdatePrevious) && o.autoupdatePrevious > 0 ? o.autoupdatePrevious : null,
-            ambientBoot: typeof o.ambientBoot === 'string' ? o.ambientBoot : null
+            ambientBoot: typeof o.ambientBoot === 'string' ? o.ambientBoot : null,
+            remotesupport: o.remotesupport === true, delivery: o.delivery === true, wifipresence: o.wifipresence === true,
+            deliveryApps: Array.isArray(o.deliveryApps) ? o.deliveryApps.filter(function (id) { return MASK_WINS.delivery.apps.indexOf(id) >= 0; }) : []
         };
-    } catch (e) { return {hbbtv: false, ambient: false, telemetry: false, telemetryDns: false, airplay: false, telemetryBoot: null, autoupdatePrevious: null, ambientBoot: null}; }
+    } catch (e) { return {hbbtv: false, ambient: false, telemetry: false, telemetryDns: false, airplay: false, telemetryBoot: null, autoupdatePrevious: null, ambientBoot: null, remotesupport: false, delivery: false, wifipresence: false, deliveryApps: []}; }
 };
 Wins.prototype.save = function (patch) {
     var next = Object.assign(this.load(), patch), tmp = this.file + '.tmp';
@@ -245,6 +290,7 @@ Wins.prototype.read = function () {
             : {status: !s.airplayFlag ? 'off' : (s.airplayService || s.airplayWeb) ? 'partial' : 'on',
                running: s.airplayService === true || s.airplayWeb === true};
         var wins = {firmware: firmware, multiscreen: multiscreen, ambient: ambient, telemetry: telemetry, airplay: airplay};
+        MASK_IDS.forEach(function (id) { wins[id] = maskState(id, mine, s); });
         if (!dnsAsked) return {ts: Date.now(), wins: wins};
         return dnsAsked.then(function (blocked) { telemetry.dnsBlocked = blocked; return {ts: Date.now(), wins: wins}; });
     });
@@ -257,6 +303,7 @@ Wins.prototype.apply = function (id, on) {
     if (this.busy) return Promise.reject(Error('A quick win is already being changed'));
     this.busy = true; this.changing = id;
     var task = Promise.resolve().then(function () {
+        if (MASK_WINS[id]) return self.maskWin(id, on);
         return id === 'firmware' ? self.firmware(on) : id === 'multiscreen' ? self.multiscreen(on) : id === 'telemetry' ? self.telemetry(on) : id === 'airplay' ? self.airplay(on) : self.ambient(on);
     });
     return task.then(function (result) { self.busy = false; self.changing = null; return result; }, function (e) { self.busy = false; self.changing = null; throw e; });
@@ -321,11 +368,12 @@ Wins.prototype.telemetryDns = function (on) {
         var has = d.domains.indexOf(TELEMETRY_HOST) >= 0;
         if (on) {
             if (has) return d.enabled && d.applied ? 'blocked' : 'saved';
-            return dns.apply(d.enabled, d.domains.concat([TELEMETRY_HOST])).then(function () { self.save({telemetryDns: true}); return d.enabled ? 'blocked' : 'saved'; });
+            var enable = d.enabled || (self.load().telemetryDnsWasOn && !d.domains.length);
+            return dns.apply(enable, d.domains.concat([TELEMETRY_HOST])).then(function () { self.save({telemetryDns: true, telemetryDnsWasOn: false}); return enable ? 'blocked' : 'saved'; });
         }
         if (!has || !self.load().telemetryDns) { self.save({telemetryDns: false}); return 'unchanged'; }
         var rest = d.domains.filter(function (x) { return x !== TELEMETRY_HOST; });
-        return dns.apply(d.enabled && rest.length > 0, rest).then(function () { self.save({telemetryDns: false}); return 'removed'; });
+        return dns.apply(d.enabled && rest.length > 0, rest).then(function () { self.save({telemetryDns: false, telemetryDnsWasOn: !!d.enabled && !rest.length}); return 'removed'; });
     }).catch(function () { return 'failed'; });
 };
 
@@ -358,10 +406,52 @@ Wins.prototype.airplay = function (on) {
 // After each boot: HbbTV's flag lives in /tmp and AmbientApp is started by the firmware 15 s after boot,
 // so both are handled here, once the TV adapter is connected. AirPlay's files survive a boot; its web app is
 // stopped if something starts it in the first minutes. Resolves with what it did.
+Wins.prototype.maskWin = function (id, on) {
+    var self = this, w = MASK_WINS[id];
+    function appsCommand(ids, disable) {
+        return ids.length ? '\nfor id in ' + ids.join(' ') + '; do pkgcmd ' + (disable ? '-D' : '-A') + ' -t app -n "$id" --global >/dev/null 2>&1; done' : '';
+    }
+    return this.read().then(function (before) {
+        if (before.wins[id].status === 'unavailable') throw Error('Not on this TV');
+        var mine = self.load(), patch = {}; patch[id] = on; self.save(patch);
+        if (on) {
+            var read = w.apps ? self.execute(wrap('sqlite3 -readonly ' + PKGDB + ' "SELECT app_id FROM package_app_info WHERE app_disable=\'false\' AND app_id IN (' + DELIVERY_APPS_SQL + ');"'), 10000).then(check) : Promise.resolve('');
+            return read.then(function (text) {
+                var ids = text.split('\n').map(function (x) { return x.trim(); }).filter(function (x) { return (w.apps || []).indexOf(x) >= 0; });
+                if (ids.length) self.save({deliveryApps: mine.deliveryApps.concat(ids).filter(function (a, i, all) { return all.indexOf(a) === i; })});
+                return self.execute(wrap('set +e\n' + maskLines(w.units) + appsCommand(ids, true) + '\nsleep 2\ntrue'), 30000).then(check);
+            });
+        }
+        var keep = wantedMasks(self.load(), id), free = w.units.filter(function (u) { return keep.indexOf(u) < 0; });
+        var back = id === 'delivery' ? mine.deliveryApps : [];
+        var script = free.length ? 'systemctl unmask --runtime ' + free.join(' ') + '\nsystemctl reset-failed ' + free.join(' ') + '\n' +
+            w.start.filter(function (u) { return free.indexOf(u) >= 0; }).map(function (u) { return 'systemctl start --no-block ' + u; }).join('\n') : 'true';
+        return self.execute(wrap(script + appsCommand(back, false) + '\ntrue'), 30000).then(check).then(function () { if (back.length) self.save({deliveryApps: []}); });
+    }).then(function () { return self.read(); }).then(function (state) {
+        var st = state.wins[id].status;
+        if (st !== (on ? 'on' : 'off')) throw Error('The TV did not keep the change');
+        return {id: id, changed: true, status: st};
+    });
+};
+
+Wins.prototype.bootMasks = function (did) {
+    var self = this, mine = this.load(), units = wantedMasks(mine);
+    if (!units.length) return Promise.resolve();
+    var stamp = (this.bootId() || '') + ':' + units.join(',');
+    if (this.maskBoot === stamp || this.maskBootBusy || this.busy) return Promise.resolve();
+    this.maskBootBusy = true;
+    return this.execute(wrap(maskLines(units) + '\ntrue'), 30000).then(check).then(function () {
+        MASK_IDS.forEach(function (id) { if (mine[id] && self.load()[id]) did.push(id); });
+        self.maskBoot = stamp;
+    }).then(function () { self.maskBootBusy = false; }, function (e) {
+        self.maskBootBusy = false; throw e;
+    });
+};
+
 Wins.prototype.boot = function (hbbtv) {
     var self = this, mine = this.load(), did = [], id = this.bootId();
     var start = mine.hbbtv && hbbtv ? hbbtv.enforce().then(function (r) { if (r && r.stopped) did.push('hbbtv'); }, function () {}) : Promise.resolve();
-    return Promise.all([start, self.bootTelemetry(mine, id, did), self.bootAmbient(mine, id, did), self.bootAirplay(mine, did)]).then(function () { return did; });
+    return Promise.all([start, self.bootMasks(did), self.bootTelemetry(mine, id, did), self.bootAmbient(mine, id, did), self.bootAirplay(mine, did)]).then(function () { return did; });
 };
 
 Wins.prototype.bootAirplay = function (mine, did) {
@@ -431,5 +521,5 @@ Wins.prototype.bootAmbient = function (mine, id, did) {
     return poll();
 };
 
-module.exports = {Wins: Wins, stop: stop, parse: parse, IDS: IDS, FILE: FILE, AUTOUPDATE: AUTOUPDATE, MULTISCREEN_FLAG: MULTISCREEN_FLAG, AMBIENT_ID: AMBIENT_ID, TELEMETRY_HOST: TELEMETRY_HOST, TELEMETRY_DIR: TELEMETRY_DIR, TELEMETRY_UNITS: TELEMETRY_UNITS, TELEMETRY_BRAKES: TELEMETRY_BRAKES, MULTISCREEN_ID: MULTISCREEN_ID,
+module.exports = {Wins: Wins, stop: stop, parse: parse, IDS: IDS, MASK_WINS: MASK_WINS, MASK_IDS: MASK_IDS, wantedMasks: wantedMasks, maskState: maskState, FILE: FILE, AUTOUPDATE: AUTOUPDATE, MULTISCREEN_FLAG: MULTISCREEN_FLAG, AMBIENT_ID: AMBIENT_ID, TELEMETRY_HOST: TELEMETRY_HOST, TELEMETRY_DIR: TELEMETRY_DIR, TELEMETRY_UNITS: TELEMETRY_UNITS, TELEMETRY_BRAKES: TELEMETRY_BRAKES, MULTISCREEN_ID: MULTISCREEN_ID,
     AIRPLAY_FLAGS: AIRPLAY_FLAGS, AIRPLAY_UNITS: AIRPLAY_UNITS, TELEMETRY_OFF: TELEMETRY_OFF, TELEMETRY_ON: TELEMETRY_ON, currentBoot: currentBoot};

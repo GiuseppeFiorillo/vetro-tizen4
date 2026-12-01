@@ -56,6 +56,12 @@ function install(env) {
                     // On Node 4 the inherited TypedArray.from rejects arrays and
                     // Buffers too. Its legacy constructor handles both, copying
                     // bytes; on modern Node keep the captured native function.
+                    if (typeof value.length === 'number' && (Array.isArray(value) || ArrayBuffer.isView(value))) {
+                        var count = value.length;
+                        var copy = typeof BufferRef.allocUnsafe === 'function' ? BufferRef.allocUnsafe(count) : new BufferRef(count);
+                        for (var i = 0; i < count; i++) copy[i] = value[i] & 255;
+                        return copy;
+                    }
                     if (typeof BufferRef.allocUnsafe === 'function') return typedArrayFrom.apply(BufferRef, arguments);
                     if (typeof ArrayBuffer !== 'undefined' && value instanceof ArrayBuffer) {
                         var offset = encoding === undefined ? 0 : Number(encoding);

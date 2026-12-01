@@ -45,6 +45,10 @@ __pycache__/
 # Dock launcher build output
 /dock/**/bin/
 /dock/**/obj/
+/tuner/**/bin/
+/tuner/**/obj/
+/kant-m2-root/remote-input/bin/
+/kant-m2-root/remote-input/obj/
 
 # Root integration runtime and generated installers
 /kant-m2-root/state/

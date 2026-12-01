@@ -6,11 +6,18 @@ const net = require('net');
 const path = require('path');
 const http = require('http');
 const spawn = require('child_process').spawn;
+const fs = require('fs');
+const os = require('os');
+// The real service validates its TV install directory. Preserve a safe virtual path
+// for the main module even when the host checkout's parent folder contains spaces.
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'vetro-port-busy-'));
+const app = path.join(temp, 'app');
+fs.symlinkSync(path.resolve(__dirname, '..'), app, 'dir');
 
 const blocker = net.createServer();
 blocker.listen(0, '0.0.0.0', function () {
   const port = blocker.address().port;
-  const child = spawn(process.execPath, [path.join(__dirname, '..', 'service', 'main.js')], {
+  const child = spawn(process.execPath, ['--preserve-symlinks-main', path.join(app, 'service', 'main.js')], {
     env: Object.assign({}, process.env, {VETRO_PORT: String(port), VETRO_LISTEN_RETRY_MS: '300', VETRO_BIND_HOST: '0.0.0.0'}),
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -37,6 +44,7 @@ blocker.listen(0, '0.0.0.0', function () {
     if (finished) return; finished = true;
     clearInterval(timer);
     child.kill('SIGKILL');
+    fs.unlinkSync(app); fs.rmdirSync(temp);
     if (e) { console.log('FAIL port busy: ' + e.message); process.exit(1); }
     console.log('PASS the service survives a busy port and listens when it is free');
     process.exit(0);

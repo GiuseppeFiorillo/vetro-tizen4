@@ -42,6 +42,38 @@ internal static class SamsungTvRemoteInputAgent
     private const uint UiSetPhysical64 = 0x4008556c;
     // Marks Vetro's own forwarding device; must match FORWARDED_PHYS in app/service/physical-input.js.
     private const string ForwardedPhys = "vetro-forwarded-remote";
+    // Picture Off (screen off, sound on). deviced keeps its display state in memory/pm/state: 1 with the screen on, 3 while
+    // it is off (read on a Q80A, fw 2310.0; the key is in deviced on Tizen 6.0, 6.5 and 9).
+    private const string DisplayStateKey = "memory/pm/state";
+    private const int DisplayStateOff = 3;
+    private const string ScreensaverKey = "memory/window_system/screensaver_on_off";
+    private const string ScreenOnCommand = "--timeout=3 call org.tizen.system.deviced /Org/Tizen/System/DeviceD/Display "
+        + "org.tizen.system.deviced.display ChangeState s lcdon";
+    private const string ScrsaverDbusCall =
+        "dbus-send --system --reply-timeout=1000 --print-reply=literal --dest=org.enlightenment.wm /org/enlightenment/wm org.enlightenment.wm.info.scrsaver ";
+    private const string ScreensaverActivityCommand =
+        "lk='/tmp/vetro-scrsaver.lock'; "
+        + "if ! mkdir \"$lk\" 2>/dev/null; then "
+        + "for _ in 1 2 3 4 5; do [ -e \"$lk/p\" ] && break; done; "
+        + "read -r lp < \"$lk/p\" 2>/dev/null || lp=; "
+        + "if [ -n \"$lp\" ] && (kill -0 \"$lp\" 2>/dev/null || [ -d \"/proc/$lp\" ]); then exit 0; fi; "
+        + "if [ -e \"$lk/d\" ]; then "
+        + "if " + ScrsaverDbusCall + "int32:2 double:0 >/dev/null 2>&1 || " + ScrsaverDbusCall + "int32:2 double:0 >/dev/null 2>&1; then "
+        + "rm -f \"$lk/d\" 2>/dev/null; else exit 1; fi; "
+        + "fi; "
+        + "rm -rf \"$lk\" 2>/dev/null; "
+        + "mkdir \"$lk\" 2>/dev/null || exit 0; "
+        + "fi; "
+        + "trap '' HUP INT TERM; "
+        + "echo $$ > \"$lk/p\" 2>/dev/null; "
+        + "s=$(" + ScrsaverDbusCall + "int32:1 double:0 2>/dev/null); "
+        + "case \"$s\" in *\"State: Enabled\"*) "
+        + ": > \"$lk/d\" 2>/dev/null; "
+        + ScrsaverDbusCall + "int32:3 double:0 >/dev/null 2>&1; "
+        + "if " + ScrsaverDbusCall + "int32:2 double:0 >/dev/null 2>&1 || " + ScrsaverDbusCall + "int32:2 double:0 >/dev/null 2>&1; then "
+        + "rm -f \"$lk/d\" 2>/dev/null; fi ;; esac; "
+        + "if [ ! -e \"$lk/d\" ]; then rm -rf \"$lk\" 2>/dev/null; fi";
+    private const int DeviceBusy = 16;   // EBUSY
     private const int UinputUserDeviceSize = 1116;
     private const int UinputNameBytes = 80;
 
@@ -224,11 +256,17 @@ internal static class SamsungTvRemoteInputAgent
     [DllImport(Libc)]
     private static extern int getgid();
 
+    [DllImport(VconfApi, EntryPoint = "vconf_get_bool")]
+    private static extern int VconfGetBool(string key, out int value);
+
     [DllImport(VconfApi, EntryPoint = "vconf_get_int")]
     private static extern int VconfGetInt(string key, out int value);
 
     [DllImport(VconfApi, EntryPoint = "vconf_get_str")]
     private static extern IntPtr VconfGetString(string key);
+
+    [DllImport(Libc)]
+    private static extern int system(string command);
 
     [DllImport(Libc)]
     private static extern void free(IntPtr pointer);
@@ -244,6 +282,10 @@ internal static class SamsungTvRemoteInputAgent
                     "usage: SamsungTvRemoteInputAgent.dll CALLBACK_IPV4 PORT "
                     + "TOKEN_FILE DEVICE_NAME TRANSPORT MODEL MODE BLOCKED_TOKENS");
             }
+#if NETCOREAPP2_0
+            if (arguments[0] != "127.0.0.1")
+                throw new ArgumentException("Kant-M2 remote events require a local receiver");
+#endif
             int port;
             if (!int.TryParse(arguments[1], out port) || port < 1 || port > 65535)
             {
@@ -492,6 +534,15 @@ internal static class SamsungTvRemoteInputAgent
                 {
                     key = "";
                 }
+#if NETCOREAPP2_0
+                // Only report named TV controls. Text entry and number keys pass through.
+                if (type == EventKey && !key.StartsWith("XF86", StringComparison.Ordinal)
+                    && key != "Return" && key != "Up" && key != "Down" && key != "Left" && key != "Right")
+                {
+                    if (filter) forwarder.Forward(buffer);
+                    continue;
+                }
+#endif
                 bool block = false;
                 if (type == EventKey)
                 {
@@ -517,6 +568,13 @@ internal static class SamsungTvRemoteInputAgent
                     && (type == EventKey || type == EventSynchronization))
                 {
                     forwarder.Forward(buffer);
+                }
+                else if (filter
+                    && block
+                    && type == EventKey
+                    && (value == 1 || value == 2))
+                {
+                    NotifyFilteredKeyActivity(code, value);
                 }
                 if (type == EventKey)
                 {
@@ -612,6 +670,179 @@ internal static class SamsungTvRemoteInputAgent
             + "}";
     }
 
+    // Keys that leave the screen off in Samsung's Picture Off: volume and mute (66-68 on Samsung remotes, 113-115 on others)
+    // and the power and sleep keys of tizen_key_layout.txt.tv.
+    private static bool KeepsScreenOff(ushort code)
+    {
+        switch (code)
+        {
+            case 66: case 67: case 68: case 113: case 114: case 115:
+            case 112: case 116: case 142: case 352: case 353: case 374:
+            case 449: case 463: case 523: case 531:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool IsPowerOrSleepKey(ushort code)
+    {
+        switch (code)
+        {
+            case 112: case 116: case 142: case 352: case 353: case 374:
+            case 449: case 463: case 523: case 531:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool ScreenIsOff()
+    {
+        int state;
+        return VconfGetInt(DisplayStateKey, out state) == 0 && state >= DisplayStateOff;
+    }
+
+    private static bool IsScreensaverAppId(string appId)
+    {
+        if (string.IsNullOrEmpty(appId))
+        {
+            return false;
+        }
+        return appId == "com.samsung.tv.spotlight-ss"
+            || appId == "com.samsung.tv.screen-saver"
+            || appId == "org.tizen.rscm-screensaver"
+            || appId == "org.tizen.screen-saver"
+            || appId == "Default_Screensaver"
+            || appId == "DefaultScreensaver"
+            || appId.StartsWith("com.samsung.tv.glscreensaver", StringComparison.Ordinal)
+            || appId.IndexOf("spotlight-ss", StringComparison.OrdinalIgnoreCase) >= 0
+            || appId.IndexOf("screen-saver", StringComparison.OrdinalIgnoreCase) >= 0
+            || appId.IndexOf("screensaver", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private static bool ScreensaverIsActive()
+    {
+        int val;
+        if (VconfGetBool(ScreensaverKey, out val) == 0)
+        {
+            if (val != 0)
+            {
+                return true;
+            }
+        }
+        else if (VconfGetInt(ScreensaverKey, out val) == 0 && val != 0)
+        {
+            return true;
+        }
+        string fullscreen;
+        if (TryReadVconfString(CurrentFullscreenAppIdKey, out fullscreen)
+            && IsScreensaverAppId(fullscreen))
+        {
+            return true;
+        }
+        string partial;
+        return TryReadVconfString(CurrentPartialAppIdKey, out partial)
+            && IsScreensaverAppId(partial);
+    }
+
+    private static readonly object ScreensaverResetLock = new object();
+    private static bool screensaverResetRunning;
+    private static bool screensaverResetPending;
+    private static long lastScreensaverResetTicks;
+
+    // Swallowed keys in filter mode never reach /dev/uinput, so Enlightenment would otherwise count the user as idle
+    // (launching spotlight-ss right over an open Dock / 123 pad) and leave active screensavers covering VolumePill / overlays.
+    private static void NotifyFilteredKeyActivity(ushort code, int value)
+    {
+        if (IsPowerOrSleepKey(code) || ScreenIsOff())
+        {
+            return;
+        }
+        double minSeconds = (value == 1 && ScreensaverIsActive())
+            ? 0.0
+            : (value == 1 ? 1.0 : 2.5);
+        long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+        lock (ScreensaverResetLock)
+        {
+            if (minSeconds > 0.0 && lastScreensaverResetTicks != 0)
+            {
+                double elapsed = (nowTicks - lastScreensaverResetTicks)
+                    / (double)System.Diagnostics.Stopwatch.Frequency;
+                if (elapsed >= 0.0 && elapsed < minSeconds)
+                {
+                    return;
+                }
+            }
+            lastScreensaverResetTicks = nowTicks;
+            if (screensaverResetRunning)
+            {
+                screensaverResetPending = true;
+                return;
+            }
+            screensaverResetRunning = true;
+            screensaverResetPending = false;
+        }
+        Task.Run(() =>
+        {
+            try
+            {
+                while (true)
+                {
+                    try
+                    {
+                        system(ScreensaverActivityCommand);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                    lock (ScreensaverResetLock)
+                    {
+                        if (!screensaverResetPending)
+                        {
+                            screensaverResetRunning = false;
+                            return;
+                        }
+                        screensaverResetPending = false;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                lock (ScreensaverResetLock)
+                {
+                    screensaverResetRunning = false;
+                    screensaverResetPending = false;
+                }
+            }
+        });
+    }
+
+    private static void TurnScreenOn()
+    {
+        Task.Run(() =>
+        {
+            try
+            {
+                using (System.Diagnostics.Process process = new System.Diagnostics.Process())
+                {
+                    process.StartInfo.FileName = "/usr/bin/busctl";
+                    process.StartInfo.Arguments = ScreenOnCommand;
+                    process.StartInfo.UseShellExecute = false;
+                    process.StartInfo.RedirectStandardOutput = true;
+                    process.StartInfo.RedirectStandardError = true;
+                    process.Start();
+                    process.StandardOutput.ReadToEnd();
+                    process.StandardError.ReadToEnd();
+                    process.WaitForExit(5000);
+                }
+            }
+            catch (Exception)
+            {
+            }
+        });
+    }
+
     private static int ReadCurrentSourceType()
     {
         int sourceType;
@@ -699,6 +930,11 @@ internal static class SamsungTvRemoteInputAgent
             if (!Regex.IsMatch(expectedNode, "^/dev/input/event[0-9]+$"))
                 throw new ArgumentException("invalid exact input node");
         }
+#if NETCOREAPP2_0
+        if (expectedNode == null || !Regex.IsMatch(expectedName, "smart control|rc device|mcirb", RegexOptions.IgnoreCase)
+            || Regex.IsMatch(expectedName, "keyboard|mouse|panel", RegexOptions.IgnoreCase))
+            throw new ArgumentException("select a physical TV remote");
+#endif
         if (!File.Exists("/proc/bus/input/devices"))
         {
             return null;

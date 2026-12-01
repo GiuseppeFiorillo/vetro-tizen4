@@ -38,6 +38,14 @@ AUTHOR_PW='your-author-password' DIST_PW='your-distributor-password' \
 node chain/sign.cjs
 ```
 
+To rebuild the Kant-M2 tuner, use its firmware copy of the broadcast client as the compile-time reference:
+
+```sh
+VETRO_TUNER_TFM=netcoreapp2.0 sh tuner/build.sh /absolute/path/to/Tizen.TV.Broadcast.TVService.dll
+```
+
+The default tuner build targets 3.1. Each command updates only the matching assembly in `app/native/tuner/`. Samsung’s client remains on the TV.
+
 Use a local secret-management workflow for actual passwords. Do not commit certificates, passwords or signed packages. The signing script requires all four environment variables and makes no assumptions about the host's certificate directory.
 
 `dock/build.sh` updates the launcher assemblies in `app/native/dock/`; rebuild them after changing C# sources. `chain/build.cjs` produces `chain/dist/vetro-chain-unsigned.wgt`, while `chain/sign.cjs` produces the signed package. Existing native payloads under `app/native/` and `rooting/payload/` are packaging inputs; SDK `bin/` and `obj/` directories are generated outputs.
