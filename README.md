@@ -60,6 +60,8 @@ The Python and shell host tools are intended for **Linux and macOS**. USB flashi
 
 Start with [development and checks](docs/DEVELOPMENT.md). The host supervisor and boot installer can be tested without a TV:
 
+Maintainers: see [upstream history and future merges](docs/UPSTREAM-MAINTENANCE.md) for the reconciled ancestry and the Tizen 4 differences that must be preserved.
+
 ```sh
 cd kant-m2-root
 ./check.sh
