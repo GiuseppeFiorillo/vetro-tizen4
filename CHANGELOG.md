@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.3.1 — Tizen 4 / Kant-M2 — 2026-12-02
+
+- Keep CH+/− with Samsung's teletext while a page is open, instead of waking Vetro and changing channels. Return to Vetro automatically when teletext closes; opening/closing the launcher pad no longer covers the page.
+- Restore Samsung's native teletext sidebar for the fork's pad key by using the Smart Control input identity. Exclude that injected device from Vetro's own input readers and remote picker.
+- Hardware confirmation on the reference QE49Q6FNA: teletext page navigation, native sidebar and automatic tuner return all work.
+- Release name/tag: **0.7.3.1** / `v0.7.3.1-tizen4`. Package and OTA version: **0.7.301**, because installed updaters accept only three numeric components. Shell revision remains 1; root daemon and boot hook are unchanged.
+
+See [release notes](docs/RELEASE-0.7.3.1.md).
+
 ## 0.7.3 — Tizen 4 / Kant-M2 — 2026-12-01
 
 - Port upstream 0.7.1–0.7.3 while retaining the Tizen 4 runtime, root daemon, boot hook and fork-only signed update channel.

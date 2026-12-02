@@ -52,3 +52,5 @@ Publish **both generated JSON files at the root of the `updates` branch** in `Gi
 Keep older versioned bundles available. Never upload `update-private.pem`. Source commits on `main` do not publish a dashboard update: only the signed files in `updates` do.
 
 The version must be newer than the installed version. A higher `shell` requires a WGT reinstall; the updater cannot change package privileges or service declarations. The persistent root daemon in `/opt/vetro-root/` and the boot hook are not replaced by the dashboard update: releases changing those components need their separate installation procedure.
+
+Release **0.7.3.1** uses package/OTA version **0.7.301**, including in the dashboard. Installed updaters accept only three numeric components, so they cannot install a bundle whose manifest version is literally `0.7.3.1`.

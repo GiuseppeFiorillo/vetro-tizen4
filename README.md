@@ -25,16 +25,21 @@ This fork has been tested on **Samsung QE49Q6FNA, Tizen 4, firmware T-KTM2DEUC-1
   <br><em>Upstream Vetro launcher preview, rendered from its code. This is not a photograph of the Kant-M2 test TV.</em>
 </p>
 
-## What's new in 0.7.3
+## What's new in 0.7.3.1
+
+- **Teletext:** CH+/− turn pages without changing channels; the tuner returns automatically when teletext closes. Samsung's native sidebar appears when teletext is opened from Vetro's pad. All three behaviors were confirmed on the reference TV.
+- **Version numbering:** this patch is named **0.7.3.1**; the package and OTA use **0.7.301** for compatibility with installed updaters. [Patch release notes](docs/RELEASE-0.7.3.1.md).
+
+Also included from 0.7.3:
 
 - **Vetro UI:** the launcher, Control center, Live TV, volume bar and number pad have their own dashboard page with previews and individual controls.
 - **Live TV and HbbTV on Kant-M2:** the Live TV source tile uses the firmware's csfs icon fallback. Guide/EPG opens Vetro's guide; Up leaves room for HbbTV. CH+/−, Guide/EPG or Info return to Vetro's controls without disabling HbbTV.
 - **Upstream launcher and input fixes:** custom-launcher Home handling, WebP input pictures, connected-source filtering and source visibility options, adapted to the older runtime.
 - **Settings and shortcuts:** settings-file export/import, screen-state conditions for shortcuts, screen-off actions, Extra performance mode, task CPU readings and MQTT channel state.
 - **Service hardening:** filtered-key screensaver activity handling, SDB handshake/protocol guards and TV-Store service startup controls. The fork retains its own root daemon, boot hook and update key.
-- **Signed fork updates:** 0.7.3 is published on this repository's update channel. Already on a compatible fork installation? Open **Quick settings → General → Software update**. See [supported installation requirements](app/docs/UPDATING.md).
+- **Signed fork updates:** already on a compatible fork installation? Open **Quick settings → General → Software update**. See [supported installation requirements](app/docs/UPDATING.md).
 
-Live TV source selection, tuning, the guide and the HbbTV handoff were checked on the reference QE49Q6FNA. Teletext visual confirmation, Bluetooth-volume hardware validation and a full on-TV OTA/rollback cycle remain pending. [Release notes and limitations](docs/RELEASE-0.7.3.md) · [Changelog](CHANGELOG.md)
+Live TV source selection, tuning, the guide, HbbTV handoff and teletext were checked on the reference QE49Q6FNA. Bluetooth-volume hardware validation and a full on-TV OTA/rollback cycle remain pending. [Release notes and limitations](docs/RELEASE-0.7.3.1.md) · [Changelog](CHANGELOG.md)
 
 ## Vetro UI (Preview)
 
