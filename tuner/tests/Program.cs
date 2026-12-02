@@ -135,6 +135,7 @@ internal static partial class Tests
         KeyRoutingTests();
         KeyRoutingTests2();
         KeyRoutingTests3();
+        TeletextTests();
         InfoTests();
         SubtitleTests();
         ProgressRowTests();
