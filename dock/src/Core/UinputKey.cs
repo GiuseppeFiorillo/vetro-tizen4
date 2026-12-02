@@ -12,10 +12,15 @@ namespace Launcher.Core
     /// input_keyevent) never reaches e-keyrouter-tv, so a named key sent that way did nothing — the same reason the
     /// Home pill needed a real input device. The throw-away uinput device below is named "Vetro Key" on purpose:
     /// Vetro's readers and the tuner only take "smart control", "rc device" and "mcirb", so the press reaches the
-    /// router and the focused window alone, without coming back to Vetro as a second press.
+    /// router and the focused window alone, without coming back to Vetro as a second press. The teletext key is the
+    /// exception: tv-viewer shows Samsung's teletext sidebar only when the press comes from a "Smart Control 20xx"
+    /// device, so the caller may name the device <see cref="SmartControlName"/>. Vetro's readers leave that press out
+    /// by its physical path ("vetro-key"), not by its name.
     /// </summary>
     internal static class UinputKey
     {
+        /// <summary>The name tv-viewer looks for before showing its teletext sidebar (the Smart Control of this TV family).</summary>
+        public const string SmartControlName = "Smart Control 2016";
         private const string LayoutPath = "/usr/share/X11/xkb/tizen_key_layout.txt";
         private const ushort EventSync = 0;
         private const ushort EventKey = 1;
@@ -34,11 +39,14 @@ namespace Launcher.Core
 
         /// <summary>Presses a key by its Tizen name (XF86TTXMIX, XF86Red, XF86Info...). False when the TV has no
         /// such key in its layout or /dev/uinput refuses: the caller then falls back to the old command.</summary>
-        public static bool Press(string name)
+        public static bool Press(string name) { return Press(name, null); }
+
+        /// <summary>Presses a key as a device with the given name (null/empty keeps "Vetro Key").</summary>
+        public static bool Press(string name, string deviceName)
         {
             int code;
             if (string.IsNullOrEmpty(name) || !Codes().TryGetValue(name, out code) || code <= 0 || code > 767) return false;
-            return Press((ushort)code);
+            return Press((ushort)code, deviceName);
         }
 
         /// <summary>The evdev code for a Tizen key name, or -1.</summary>
@@ -48,7 +56,9 @@ namespace Launcher.Core
             return name != null && Codes().TryGetValue(name, out code) ? code : -1;
         }
 
-        public static bool Press(ushort code)
+        public static bool Press(ushort code) { return Press(code, null); }
+
+        private static bool Press(ushort code, string deviceName)
         {
             int fd = Libc.open("/dev/uinput", Libc.O_WRONLY | Libc.O_NONBLOCK);
             if (fd < 0) return false;
@@ -62,9 +72,11 @@ namespace Launcher.Core
                 if (Libc.ioctlString(fd, physical, DevicePhys) != 0) return false;
 
                 byte[] definition = new byte[DefinitionSize];
-                byte[] name = Encoding.ASCII.GetBytes(DeviceName);
+                byte[] name = Encoding.ASCII.GetBytes(string.IsNullOrEmpty(deviceName) ? DeviceName : deviceName);
                 Array.Copy(name, definition, Math.Min(name.Length, 79));
-                Put16(definition, 80, 3);         // bus: USB, a plain keyboard the router answers
+                // Bus 5 (Bluetooth), vendor and product as the paired Smart Control 2016 for the teletext identity; a plain USB
+                // keyboard for every other key, which is what the rest of the pad was verified with.
+                Put16(definition, 80, deviceName == SmartControlName ? 5 : 3);
                 Put16(definition, 82, 0x04e8);    // vendor: Samsung
                 Put16(definition, 84, 0x2075);    // product: Smart Control 2016
                 Put16(definition, 86, 1);

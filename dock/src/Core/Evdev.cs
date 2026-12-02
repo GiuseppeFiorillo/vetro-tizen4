@@ -74,6 +74,9 @@ namespace Launcher.Core
         // node under the real remote's name, so these keywords match that node too while the physical one goes silent.
         private static readonly string[] Remote = { "smart control", "rc device", "mcirb" };
         private static readonly string[] Excluded = { "keyboard", "mouse", "panel" };
+        // UinputKey borrows the Smart Control name for teletext (Samsung only shows its teletext sidebar for that remote): leave
+        // its injected device out by its physical path, not by its name.
+        private const string InjectedPhys = "vetro-key";
 
         private static bool Any(string lower, string[] words)
         {
@@ -98,23 +101,25 @@ namespace Launcher.Core
         public static List<string> RemoteNodes(string procBusInputDevices)
         {
             var nodes = new List<string>();
-            string name = null, node = null;
+            string name = null, node = null, phys = null;
             foreach (string raw in (procBusInputDevices ?? "").Replace("\r", "").Split('\n'))
             {
                 string line = raw.TrimEnd();
-                if (line.Length == 0) { Flush(nodes, name, node); name = null; node = null; continue; }
+                if (line.Length == 0) { Flush(nodes, name, node, phys); name = null; node = null; phys = null; continue; }
                 if (line.StartsWith("N: Name=\"", StringComparison.Ordinal) && line.EndsWith("\"", StringComparison.Ordinal) && line.Length >= 10)
                     name = line.Substring(9, line.Length - 10);
+                else if (line.StartsWith("P: Phys=", StringComparison.Ordinal))
+                    phys = line.Substring(8);
                 else if (line.StartsWith("H: Handlers=", StringComparison.Ordinal))
                     node = EventNode(line.Substring(12));
             }
-            Flush(nodes, name, node);
+            Flush(nodes, name, node, phys);
             return nodes;
         }
 
-        private static void Flush(List<string> into, string name, string node)
+        private static void Flush(List<string> into, string name, string node, string phys)
         {
-            if (name == null || node == null) return;
+            if (name == null || node == null || phys == InjectedPhys) return;
             string lower = name.ToLowerInvariant();
             if (Any(lower, Remote) && !Any(lower, Excluded)) into.Add(node);
         }

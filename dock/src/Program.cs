@@ -1941,7 +1941,9 @@ namespace Launcher
 
         private static void InjectKey(string key)
         {
-            if (!UinputKey.Press(key)) Libc.system(KeyCommand(key));
+            // Teletext alone borrows the Smart Control's name: Samsung's teletext sidebar only appears for that remote.
+            if (!UinputKey.Press(key, NumberPadModel.TeletextNeedsSmartRemote(key) ? UinputKey.SmartControlName : null))
+                Libc.system(KeyCommand(key));
         }
 
         // The Audio output card: the TV speakers and the paired Bluetooth audio devices, read when the Control center opens and again after a choice.
@@ -2843,7 +2845,8 @@ namespace Launcher
             if (sendKey >= 0 && sendKey + 1 < args.Length)
             {
                 string name = args[sendKey + 1];
-                bool sent = Launcher.Core.UinputKey.Press(name);
+                bool sent = Launcher.Core.UinputKey.Press(name,
+                    Launcher.Core.NumberPadModel.TeletextNeedsSmartRemote(name) ? Launcher.Core.UinputKey.SmartControlName : null);
                 Console.WriteLine("key=" + name + " code=" + Launcher.Core.UinputKey.Code(name) + " sent=" + sent);
                 return sent ? 0 : 1;
             }

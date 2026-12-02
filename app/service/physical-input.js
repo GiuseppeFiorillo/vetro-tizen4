@@ -12,6 +12,8 @@ var REMOTE_NAME_RE = /smart control|rc device|mcirb/i;
 var NOT_REMOTE_NAME_RE = /keyboard|mouse|panel/i;
 // Marks Vetro's own forwarding device; must match ForwardedPhys in rooting/payload/SamsungTvRemoteInputAgent.cs.
 var FORWARDED_PHYS = 'vetro-forwarded-remote';
+// Vetro's injected teletext key borrows the Smart Control's name (Samsung's sidebar asks for it): it is not a remote to pick.
+var INJECTED_PHYS = 'vetro-key';
 var DEVICE_PHYS_RE = /^P: Phys=(.*)$/m;
 var DEVICE_EV_RE = /^B: EV=([0-9a-f]+)$/mi;
 var DEVICE_KEY_RE = /^B: KEY=(.*)$/m;
@@ -31,7 +33,7 @@ function devices(text) {
         var n = DEVICE_NAME_RE.exec(block), h = DEVICE_HANDLERS_RE.exec(block);
         var node = h && EVENT_NODE_RE.exec(h[1]);
         var phys = DEVICE_PHYS_RE.exec(block);
-        if (phys && phys[1] === FORWARDED_PHYS) {
+        if (phys && (phys[1] === FORWARDED_PHYS || phys[1] === INJECTED_PHYS)) {
             return null;
         }
         return n && node ? {

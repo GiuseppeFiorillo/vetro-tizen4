@@ -691,6 +691,8 @@ namespace Launcher.Tests
                 T.True(cr.Contains("[ -e /tmp/vetro-tuner.ctl.shown ] && [ -p /tmp/vetro-tuner.ctl ]; then echo hide > /tmp/vetro-tuner.ctl; sleep 0.3; fi; k XF86Red)"),
                     "a colour key: the tuner on screen steps aside first (its window would swallow the named key), then the key goes to Samsung's live TV app");
                 T.True(NumberPadModel.SendKeyCommand("XF86TTXMIX", key => "k " + key).Contains("echo hide > /tmp/vetro-tuner.ctl") && NumberPadModel.ForLiveTv("XF86Blue"), "teletext and every colour key do the same");
+                T.True(NumberPadModel.TeletextNeedsSmartRemote("XF86TTXMIX") && !NumberPadModel.TeletextNeedsSmartRemote("XF86Red")
+                    && !NumberPadModel.TeletextNeedsSmartRemote("XF86Sleep"), "only teletext is injected as a Smart Control (Samsung's sidebar asks for it)");
                 T.Eq(NumberPadModel.SendKeyCommand("XF86Sleep", key => "k " + key), "(sleep 0.25; k XF86Sleep) >/dev/null 2>&1 &", "the sleep timer is not live TV's: sent as it is");
                 string ci = NumberPadModel.SendKeyCommand("XF86Info", key => "k " + key);
                 T.True(ci.Contains("[ -e /tmp/vetro-tuner.ctl.shown ]") && ci.Contains("[ -p /tmp/vetro-tuner.ctl ]") && ci.Contains("then echo info > /tmp/vetro-tuner.ctl; else k XF86Info; fi)"), "Info goes to the tuner on screen and by name otherwise");
@@ -819,9 +821,10 @@ namespace Launcher.Tests
                     "I: Bus=0005\nN: Name=\"Smart Control\"\nH: Handlers=kbd event4\n\n" +
                     "I: Bus=0003\nN: Name=\"Some Mouse\"\nH: Handlers=mouse1 event5\n\n" +
                     "I: Bus=0005 Vendor=04e8\nN: Name=\"Smart Control\"\nP: Phys=vetro-forwarded-remote\nH: Handlers=kbd event20\n\n" +
+                    "I: Bus=0003\nN: Name=\"Smart Control 2016\"\nP: Phys=vetro-key\nH: Handlers=kbd event22\n\n" +
                     "I: Bus=0005\nN: Name=\"dummy-uinput\"\nH: Handlers=kbd event21\n";
                 var nodes = InputDevices.RemoteNodes(text);
-                T.Eq(nodes.Count, 4, "three remotes plus Vetro's forwarded one");
+                T.Eq(nodes.Count, 4, "three remotes plus Vetro's forwarded one, not the injected Smart Control");
                 T.Eq(nodes[3], "/dev/input/event20", "the forwarded node is watched (the grabbed remote goes silent)");
                 T.Eq(nodes[0], "/dev/input/event0", "ir");
                 T.Eq(nodes[1], "/dev/input/event2", "rc");

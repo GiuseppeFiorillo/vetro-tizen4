@@ -192,6 +192,13 @@ namespace Launcher.Core
             return key == "XF86Red" || key == "XF86Green" || key == "XF86Yellow" || key == "XF86Blue" || key == "XF86TTXMIX";
         }
 
+        /// <summary>
+        /// The teletext key alone is injected under the Smart Control's name: tv-viewer shows Samsung's teletext sidebar (index,
+        /// subpage, page up/down...) only when the key comes from a "Smart Control 20xx" device. The other keys keep the anonymous
+        /// "Vetro Key" identity they were verified with.
+        /// </summary>
+        public static bool TeletextNeedsSmartRemote(string key) { return key == "XF86TTXMIX"; }
+
         /// <summary>The same for one function key (colour, teletext, record...).</summary>
         public static string SendKeyCommand(string key, Func<string, string> keyCommand)
         {

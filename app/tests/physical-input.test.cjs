@@ -25,6 +25,10 @@ assert.equal(bleParsed[0].unique,true);
 assert.equal(bleParsed[1].selectable,false);
 assert.equal(bleParsed[2].selectable,false);
 assert.equal(bleParsed[3].selectable,false);
+// The injected teletext key borrows the Smart Control's name for a moment: it must not appear as a remote to pick.
+const injected='N: Name="Smart Control 2016"\nP: Phys=vetro-key\nH: Handlers=kbd event22\n';
+assert.equal(devices(injected+'\n'+bleKeyed).length,1);
+assert.equal(devices(injected+'\n'+bleKeyed)[0].node,'/dev/input/event7');
 (async function(){
  let socket, bridge, commands=[], got=[], bad=false;
  let authMode='observe';
