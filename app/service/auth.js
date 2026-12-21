@@ -174,6 +174,17 @@ function tvApp(req) {
     var o = (req.headers || {}).origin;
     return isLoopback(req) && (o === undefined || o === 'null');
 }
+// On older WRT builds a widget GET can omit Origin while its JSON POST
+// identifies the packaged document. Never extend this to general LAN APIs.
+function screenWidget(req, url) {
+    var h = req.headers || {};
+    if (!((url === '/screen/control' && (req.method === 'OPTIONS' || req.method === 'POST')) ||
+          (url === '/screen/controls' && req.method === 'GET'))) return false;
+    if (!req.socket || !isLoopback(req) || !hostOk(req) || !h.host) return false;
+    if (req.method === 'OPTIONS' && h['access-control-request-method'] !== 'POST') return false;
+    return h.origin === 'file://' || h.origin === 'file://localhost' || h.origin === 'app://vetrotvapp.app' ||
+        h.origin === 'widget://vetrotvapp.app' || h.origin === 'tizen://vetrotvapp.app';
+}
 function hostOk(req) {
     var host = String((req.headers || {}).host || '').replace(HOST_PORT_RE, '').replace(HOST_BRACKETS_RE, '');
     return host === '' || host === 'localhost' || IPV4_HOST_RE.test(host) || IPV6_HOST_RE.test(host);
@@ -194,6 +205,12 @@ function seenBy(req) {
 var WIDGET_ROUTES = {'/status': true, '/probe': true, '/screen': true, '/auth/pending': true};
 function refuse(req, res, url, code, body) {
     var headers = {};
+    if (url === '/screen/control' && isLoopback(req) && hostOk(req)) {
+        var origin = String((req.headers || {}).origin || '');
+        // Report only the scheme for unrecognized widget runtimes, never a path or credentials.
+        var scheme = /^[a-z][a-z0-9+.-]{0,20}:/i.exec(origin);
+        body.error += ' (TV origin: ' + (scheme ? scheme[0] : 'opaque') + ')';
+    }
     if (WIDGET_ROUTES[url]) { body.seen = seenBy(req); headers['Access-Control-Allow-Origin'] = '*'; }
     json(res, code, body, headers);
     return true;
@@ -297,7 +314,7 @@ function gate(req, res, url, options) {
     // App-only mode has no TV adapter and no TV to show a code; it keeps the host check.
     if (options.open) return hostOk(req) ? false : (json(res, 403, {error: 'Use an IP address or localhost'}), true);
     // The TV-app bypass needs an IP or localhost Host: a rebound hostname on loopback must still pair.
-    var local = tvApp(req) && hostOk(req);
+    var local = (tvApp(req) && hostOk(req)) || screenWidget(req, url);
     // Only the TV app sends the opaque Origin from the TV's own address; a program on the TV with no Origin does not count.
     if (local && WIDGET_ROUTES[url] && (req.headers || {}).origin === 'null') markTvSeen();
 
@@ -418,7 +435,7 @@ var LOGIN = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta na
 // True for the TV itself and for a paired device: who may turn pairing on without locking themselves out.
 function trusted(req) { return (tvApp(req) && hostOk(req)) || !!sessionOf(req); }
 
-module.exports = {pendingLive: function () { return !!(pending && pending.expires > Date.now()); }, pairingMode: pairingMode, setPairingEnabled: setPairingEnabled, trusted: trusted, pageOrigin: pageOrigin, MODE_PATH: MODE_PATH, TV_PATH: TV_PATH, gate: gate, decorate: decorate, tvApp: tvApp, fromThisTv: fromThisTv, hostOk: hostOk, originOk: originOk, STORE_PATH: STORE_PATH,
+module.exports = {pendingLive: function () { return !!(pending && pending.expires > Date.now()); }, pairingMode: pairingMode, setPairingEnabled: setPairingEnabled, trusted: trusted, pageOrigin: pageOrigin, MODE_PATH: MODE_PATH, TV_PATH: TV_PATH, gate: gate, decorate: decorate, tvApp: tvApp, screenWidget: screenWidget, fromThisTv: fromThisTv, hostOk: hostOk, originOk: originOk, STORE_PATH: STORE_PATH,
     _reset: function () { sessions = []; pending = null; lastPairAt = 0; },
     _forgetTv: function () { tvSeen = false; },
     _ownAddresses: function (fn) { interfaces = fn || function () { return os.networkInterfaces(); }; ownCache = {at: 0, list: []}; },

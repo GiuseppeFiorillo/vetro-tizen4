@@ -69,8 +69,9 @@ function fetchText(source, name, max) {
             lib = target.protocol === 'https:' ? https : http;
         } catch (e) { return reject(problem('The update address is not valid', 400)); }
         timer = setTimeout(function () { finish(problem('GitHub did not answer in time', 504)); }, FETCH_MS);
-        req = lib.get({protocol: target.protocol, hostname: target.hostname, port: target.port, path: target.path,
-            headers: {'user-agent': 'Vetro', 'cache-control': 'no-cache'}}, function (res) {
+        var options = {protocol: target.protocol, hostname: target.hostname, port: target.port, path: target.path,
+            headers: {'user-agent': 'Vetro', 'cache-control': 'no-cache'}};
+        function receive(res) {
             var chunks = [], size = 0;
             if (res.statusCode !== 200) {
                 res.resume();
@@ -84,8 +85,26 @@ function fetchText(source, name, max) {
             });
             res.on('end', function () { finish(null, Buffer.concat(chunks).toString('utf8')); });
             res.on('error', function (e) { finish(problem('Download failed: ' + e.message, 502)); });
-        });
-        req.on('error', function (e) { finish(problem('Could not reach GitHub: ' + e.message, 502)); });
+        }
+        function failed(e) {
+            if (done) return;
+            // Kant-M2's Node 4 predates ISRG Root X1. Retry once with the TV's
+            // system root, retaining hostname, chain and signed-bundle verification.
+            if (!options.ca && target.protocol === 'https:' && target.hostname === 'raw.githubusercontent.com' &&
+                e.code === 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY') {
+                try {
+                    options.ca = require('fs').readFileSync('/usr/share/ca-certificates/certs/4042bcee.0', 'utf8');
+                    options.rejectUnauthorized = true;
+                    options.agent = false;
+                    req = lib.get(options, receive);
+                    req.on('error', failed);
+                    return;
+                } catch (ignored) { /* no system CA: retain the original TLS error */ }
+            }
+            finish(problem('Could not reach GitHub: ' + e.message, 502));
+        }
+        req = lib.get(options, receive);
+        req.on('error', failed);
     });
 }
 
