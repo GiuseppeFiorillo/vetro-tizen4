@@ -107,7 +107,7 @@ function iconOk(p) { return ICON_FILE.test(p) && p.indexOf('..') < 0 && p.indexO
 var SOURCE_ICON_FILE = /^\/usr\/share\/canalysis\/Icon\/[A-Za-z0-9_.\/-]{1,160}\.png$/;
 // A device-type picture (PC, Blu-ray...): the PNG or WebP twin of the SVG Samsung's cache names, in theme-resource (#297).
 var DEVICE_PICTURE_FILE = /^\/usr\/apps\/com\.samsung\.tv\.theme-resource\/shared\/res\/PRINCIPLE\/NONFLUX\/icon\/r_icon_device_m\/r_icon_device_m_[A-Za-z0-9_-]{1,40}\.(?:png|webp)$/;
-function sourceIconOk(p) { return iconOk(p) || ((SOURCE_ICON_FILE.test(p) || DEVICE_PICTURE_FILE.test(p)) && p.indexOf('..') < 0 && p.indexOf('//') < 0); }
+function sourceIconOk(p) { return inputSources.kantArtwork(p) || iconOk(p) || ((SOURCE_ICON_FILE.test(p) || DEVICE_PICTURE_FILE.test(p)) && p.indexOf('..') < 0 && p.indexOf('//') < 0); }
 
 // Live TV entries in the Home row are not web apps. The icon comes from the package of the same
 // name when the TV has one; the dock draws its own generic one otherwise.
@@ -459,7 +459,7 @@ function existing(execute, built) {
     (built.allApps || []).forEach(function (e) { if (all.indexOf(e) < 0) all.push(e); });
     all.forEach(function (e) { [e.icon, e.altIcon, e.sourceIcon].concat(e.sourceIcons || [], e.iconTwins || []).forEach(function (p) { if (p && paths.indexOf(p) < 0) paths.push(p); }); });
     if (!paths.length) return Promise.resolve(built);
-    var script = 'for p in ' + paths.map(function (p) { return "'" + p + "'"; }).join(' ') + '; do [ -f "$p" ] && echo "OK|$p"; done; true';
+    var script = 'for p in ' + paths.map(function (p) { return "'" + p + "'"; }).join(' ') + '; do case "$p" in /opt/usr/home/owner/.canalysis/*) [ ! -L "$p" ] && [ "$(readlink -f "$p")" = "$p" ] || continue;; esac; [ -f "$p" ] && echo "OK|$p"; done; true';
     return execute(wrap(script), 10000).then(function (r) {
         if (r.exit_code || r.timed_out) { all.forEach(function (e) { delete e.altIcon; delete e.sourceIcons; delete e.iconTwins; }); return built; }
         var ok = {};

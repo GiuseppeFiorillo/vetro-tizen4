@@ -89,7 +89,7 @@ function device(options={}) {
     const selected=await sources.select(d.execute,41);
     assert.equal(selected.ok,true);assert.equal(selected.currentSourceType,41);
     assert.ok(d.calls.some(c=>c.includes("--switch-source 41 'USB-C' '"+PC_ICON+"'")));
-    assert.ok(d.calls.some(c=>c.includes('/native/dock/tvlauncher-dotnet.dll')));
+    assert.ok(d.calls.some(c=>c.replace(/\\/g,'/').includes('/native/dock/tvlauncher-dotnet.dll')));
     const same=device({stays:true});await sources.select(same.execute,33);
     assert.ok(same.calls.some(c=>c.includes(' --switch-source ')), 'the last physical id can survive while an app is in front: selecting it still launches tv-viewer');
     const invalid=device();await assert.rejects(sources.select(invalid.execute,16),/not available/);

@@ -292,7 +292,7 @@ namespace Launcher
 
         private static void CleanupFiles()
         {
-            LegacyBluetoothVolume.Dispose();
+            RawExternalVolume.Dispose();
             try
             {
                 int pid;
@@ -2201,24 +2201,139 @@ namespace Launcher
         private static int _levelBeforeMute;
         // Vol passed on to a receiver: waited for until input_keyevent has worked once, then started in the background (see KeyToolRun).
         private static readonly KeyToolRun VolumePassOn = new KeyToolRun();
-        private static readonly UinputVolume LegacyBluetoothVolume = new UinputVolume();
+        private static readonly UinputVolume RawExternalVolume = new UinputVolume();
+        private static bool _receiverMuteHint;
+        private static readonly ReceiverFeedback ReceiverRead = new ReceiverFeedback();
+        private static readonly Efl.TaskCb ReceiverPollCb = OnReceiverPoll;
+        private static IntPtr _receiverTimer;
+        private static double _receiverDeadline, _receiverReadAt;
+        private static int _receiverLevel = 50;
+
+        private static void RestoreReceiverEstimate()
+        {
+            // Seed from the last confirmed reading across dock restarts. Never
+            // use the TV speaker volume or read the log on the key path.
+            try
+            {
+                using (var file = new FileStream(_logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    file.Seek(Math.Max(0L, file.Length - 16384), SeekOrigin.Begin);
+                    using (var reader = new StreamReader(file))
+                    {
+                        const string prefix = "volume: HDMI reported ";
+                        string line;
+                        while ((line = reader.ReadLine()) != null)
+                        {
+                            int at = line.IndexOf(prefix, StringComparison.Ordinal);
+                            if (at < 0) continue;
+                            int level;
+                            if (int.TryParse(line.Substring(at + prefix.Length).Split(' ')[0], out level) && level >= 0 && level <= 100)
+                                _receiverLevel = level;
+                        }
+                    }
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        private static bool OnReceiverInput(int port)
+        {
+            int source;
+            if (Efl.vconf_get_int("memory/system/source_type", out source) != 0) source = -1;
+            return VolumeModel.IsReceiverInput(source, source < 0 ? Sound.HomeSource() : null, port);
+        }
+
+        private static byte OnReceiverPoll(IntPtr data)
+        {
+            try
+            {
+                double now = Efl.ecore_time_get();
+                if (_receiverReadAt > 0)
+                {
+                    if (now < _receiverReadAt) return 1;
+                    _receiverReadAt = 0;
+                    ReceiverRead.Request();
+                    _receiverDeadline = now + 2.1;
+                    return 1;
+                }
+                string reply;
+                if (!ReceiverRead.TryTake(out reply) && now < _receiverDeadline) return 1;
+                _receiverTimer = IntPtr.Zero;
+                int route;
+                if (_volumeEdge == VolumeEdge.Hidden || !Sound.TryGetSpeakerSelection(out route) || route != 2 ||
+                    OnReceiverInput(ReceiverPort.Current(Log))) { _pill.Dismiss(); return 0; }
+                int level;
+                bool muted;
+                if (VolumeModel.TryReceiverStatus(reply, out level, out muted))
+                {
+                    _receiverMuteHint = muted;
+                    if (level >= 0) _receiverLevel = level;
+                    _pill.CorrectReceiver(_receiverLevel, muted);
+                    if (level >= 0)
+                    {
+                        Log("volume: HDMI reported " + level + (muted ? " muted" : " unmuted"));
+                        return 0;
+                    }
+                }
+                Log("volume: HDMI level unavailable, keeping estimate");
+            }
+            catch (Exception ex) { Log("volume: receiver feedback " + ex.Message); }
+            _receiverTimer = IntPtr.Zero;
+            return 0;
+        }
         private static void VolumeKey(Command key)
         {
+            ReceiverRead.Cancel();
+            if (_receiverTimer != IntPtr.Zero) { Efl.ecore_timer_del(_receiverTimer); _receiverTimer = IntPtr.Zero; }
             double keyAt = _perf ? Efl.ecore_time_get() : 0;
             // On a receiver on HDMI the level that counts is the receiver's: the key goes back to Samsung, which passes it on over HDMI-CEC
             // (the TV's own level would change and nothing would be heard). The same for an optical soundbar, which follows Samsung's universal
             // remote or Q-Symphony and not the TV's level (OutputPickerModel.VetroSetsLevel).
             int output;
             bool known = Sound.TryGetSpeakerSelection(out output);
+            if (!known || output != 2) _receiverMuteHint = false;
             // The Audio card offers the external output again only once it has been seen playing; the card read it only when it opened, so
             // a TV switched to the TV speakers from Samsung's menu lost its Optical row (S95C, 2026-11-20). Vol reads it at every press.
             if (known) LastExternal(output);
             if (known && !OutputPickerModel.VetroSetsLevel(output))
             {
-                if (OutputPickerModel.UseRawBluetoothVolume(output, HasKeyTool))
+                if (OutputPickerModel.UseRawVolume(output, HasKeyTool))
                 {
-                    bool sent = LegacyBluetoothVolume.TryPress(key);
-                    Log("volume: bluetooth raw key " + UinputVolume.Code(key) + (sent ? " emitted" : " unavailable (" + LegacyBluetoothVolume.LastError + ")"));
+                    var direct = output == 2 ? ReceiverVolume.TryPress(key) : ReceiverVolume.Result.Unavailable;
+                    bool sent = direct == ReceiverVolume.Result.Sent;
+                    if (direct == ReceiverVolume.Result.Unavailable)
+                    {
+                        sent = RawExternalVolume.TryPress(key);
+                        Log("volume: output " + output + " raw key " + UinputVolume.Code(key) + (sent ? " emitted" : " unavailable (" + RawExternalVolume.LastError + ")"));
+                    }
+                    else Log("volume: receiver CEC " + key + " " + direct);
+                    if (sent && (output == 2 || output == 8 || output == 12 || output == 17))
+                    {
+                        _receiverMuteHint = VolumeModel.AfterReceiverKey(_receiverMuteHint, key);
+                        if (output == 2) _receiverLevel = VolumeModel.EstimateReceiver(_receiverLevel, key);
+                        if (_volumeEdge == VolumeEdge.Hidden) return;
+                        int receiverPort = ReceiverPort.Current(Log);
+                        if (OnReceiverInput(receiverPort))
+                        {
+                            if (_pill != null) _pill.Dismiss();
+                            Log("volume: receiver input HDMI " + receiverPort + ", pill hidden");
+                            return;
+                        }
+                        if (_pill == null) _pill = new VolumePill(Path.Combine(AppDir(), "res"), Log, _pillScreenW, _pillScreenH, _volumeEdge);
+                        if (output == 2)
+                        {
+                            _pill.ShowReceiver(_receiverLevel, _receiverMuteHint);
+                            Log("volume: HDMI estimate " + _receiverLevel);
+                            if (direct == ReceiverVolume.Result.Sent)
+                            {
+                                // Restart the quiet period on every key. During a hold
+                                // only the prediction changes; a single read settles it.
+                                _receiverReadAt = Efl.ecore_time_get() + 0.32;
+                                _receiverTimer = Efl.ecore_timer_add(0.04, ReceiverPollCb, IntPtr.Zero);
+                            }
+                        }
+                        else _pill.ShowRelative(key, _receiverMuteHint);
+                    }
                     // Never also inject through WM or set the TV-speaker level. In
                     // particular, a release failure must not toggle Mute a second time.
                     return;
@@ -2867,6 +2982,11 @@ namespace Launcher
             TrimLog();
 
             if (!AcquireInstance()) return 0;
+            if (!HasKeyTool && _volumeEdge != VolumeEdge.Hidden)
+            {
+                RestoreReceiverEstimate();
+                ReceiverPort.Current(Log);
+            }
             AppDomain.CurrentDomain.ProcessExit += (s, e) => CleanupFiles();
 
             try
