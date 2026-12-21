@@ -668,6 +668,7 @@ function readInputs(execute) {
     return inputSources.read(execute || agentExecute).then(function (d) {
         if (d.available === false && lastInputMonitor === true) throw new Error('Samsung input inventory is unavailable');
         if (d.available !== false) lastInputMonitor = d.monitor === true;
+        d.canEditHdmi = buildInfo.profile === 'tizen4-public' && platform.status().agent.connected === true && d.available && !d.monitor;
         return d;
     });
 }
@@ -686,6 +687,12 @@ function handleInputs(req, res) {
         return serveJson(res, {ok: false, error: 'Use GET or POST for inputs'}, 405);
     }
     readJsonBody(req, res, function (p) {
+        if (p.action === 'options' || p.action === 'edit') {
+            if (buildInfo.profile !== 'tizen4-public' || !platform.status().agent.connected || lastInputMonitor === true)
+                return serveJson(res, {ok:false,error:'Editing requires a connected Tizen 4 TV'}, 400);
+            var op = p.action === 'options' ? inputSources.metaOptions(agentExecute, p.sourceType) : inputSources.setMeta(agentExecute, p.sourceType, p);
+            return op.then(function (d) { serveJson(res, d); }, function (e) { serveJson(res, {ok:false,error:e.message}, 400); });
+        }
         selectInput(p.sourceType).then(function (d) { serveJson(res, d); }, function (e) { serveJson(res, {ok: false, error: e.message}, e.statusCode || 503); });
     });
 }
@@ -1481,7 +1488,7 @@ var server = http.createServer(function (req, res) {
     if (url === '/leftovers') return handleLeftovers(req,res);
     if (url === '/status') return serveJson(res, Object.assign({}, platform.status(), {app: buildInfo, rootCommands: commandStats(Date.now()), remoteBridge: bridgeTiming}));
     if (url === '/update') return serveJson(res, updater.status());
-    if (url === '/screen/controls') return screenControls().read(auth.tvApp(req) && auth.hostOk(req)).then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});
+    if (url === '/screen/controls') return screenControls().read((auth.tvApp(req) && auth.hostOk(req)) || auth.screenWidget(req,url)).then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});
     if (url === '/screen') return screenSummary().then(function(d){serveJson(res,d)}).catch(function(e){serveJson(res,{error:e.message},503)});
     if (url === '/exec') return handleExecStatus(res);
     if (url === '/debloat') return handleDebloatList(req, res);

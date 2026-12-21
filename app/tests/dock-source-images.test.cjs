@@ -27,4 +27,16 @@ for(const showHomeSources of [false,true]) for(const useSourceImages of [false,t
  assert.equal(catalog.build(catalog.parse('S|'+enc({HDMI1:{EditName:'Box'}})),{}).inputs[1].label,'Box','the old one-field line still reads');
  assert.equal(catalog.build(catalog.parse('S|1|'+enc({HDMI1:{SourceType:13,IconPath:'/usr/share/canalysis/../x.png'}})),{useSourceImages:true}).inputs[1].icon,null);
 }
+{
+ const apple='/opt/usr/home/owner/.canalysis/Icon/Source/source_icon_appletv.png';
+ const disc='/usr/share/resources/image/icon/r_icon_device/r_icon_device_l_discplayer.png';
+ const data={HDMI3:{SourceType:15,IconPath:disc},HDMI4:{SourceType:16,IconPath:apple}};
+ const source=catalog.parse('O|s/source.layer.hdmi@HDMI4\nS|'+Buffer.from(JSON.stringify(data)).toString('base64'));
+ const b=catalog.build(source,{showHomeSources:true,useSourceImages:true});
+ assert.equal(b.inputs[3].icon,disc);assert.equal(b.inputs[4].icon,apple);assert.equal(b.entries[0].icon,apple);
+ assert.equal(catalog.build(source,{useSourceImages:false}).inputs[4].icon,null);
+ for(const bad of [apple.replace('source_icon_',''),apple.replace('appletv','../private'),apple+'.bak',disc.replace('discplayer','sub/other')]){
+  assert.equal(require('../service/input-sources').kantArtwork(bad),false);
+ }
+}
 console.log('PASS independent native source artwork option; #297 newer source list, canalysis pictures');

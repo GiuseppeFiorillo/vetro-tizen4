@@ -1,6 +1,12 @@
 'use strict';
 var path = require('path');
 var control = require('./control.js');
+var cacheWriter = require('./source-cache-write.js');
+var KANT_ICON = /^\/usr\/share\/resources\/image\/icon\/r_icon_device\/r_icon_device_l_[a-zA-Z0-9_-]+\.png$/;
+var KANT_SOURCE = /^\/opt\/usr\/home\/owner\/\.canalysis\/Icon\/Source\/source_icon_[A-Za-z0-9_-]+\.png$/;
+function kantArtwork(p) {
+    return typeof p === 'string' && p.length <= 200 && (KANT_ICON.test(p) || KANT_SOURCE.test(p));
+}
 var SOURCE_HELPER = path.join(__dirname, '..', 'native', 'dock', 'tvlauncher-dotnet.dll');
 
 // The monitor's physical inputs come from Samsung Home's source inventory. A
@@ -47,7 +53,7 @@ function clean(v, fallback) {
     return typeof v === 'string' ? v.replace(CONTROL_RE, ' ').replace(SPACE_RE, ' ').trim().slice(0, 40).trim() || fallback : fallback;
 }
 function sourceIconOk(p) {
-    return typeof p === 'string' && p.length <= 240 && SOURCE_ICON_RE.test(p) && p.indexOf('..') < 0 && p.indexOf('//') < 0;
+    return typeof p === 'string' && p.length <= 240 && (SOURCE_ICON_RE.test(p) || KANT_ICON.test(p)) && p.indexOf('..') < 0 && p.indexOf('//') < 0;
 }
 // Both Homes may keep a source list, and on newer firmware the one in csfs/data can be an old copy without the names the user gave the
 // inputs (#297). Each list arrives with its modification time: the older first, and an input the newer one has replaces every older
@@ -150,7 +156,7 @@ function normalize(caches) {
             .filter(function (p, i, all) { return all.indexOf(p) === i; }) : [];
         var icon = candidates[0] || null;
         var displayIcon = [meta.LauncherUnfocusedIconPath, meta.IconPath, meta.OrgIconPath].filter(function (p) {
-            return typeof p === 'string' && ARTWORK_RE.test(p) && p.indexOf('..') < 0 && p.indexOf('//') < 0;
+            return typeof p === 'string' && (ARTWORK_RE.test(p) || kantArtwork(p)) && p.indexOf('..') < 0 && p.indexOf('//') < 0;
         })[0] || null;
         var displayTwins = displayIcon ? [] : deviceTwins([meta.LauncherUnfocusedIconPath, meta.IconPath, meta.OrgIconPath]);
         return {sourceType: row.sourceType, family: row.family, port: row.port, label: base, name: name, displayTwins: displayTwins,
@@ -260,7 +266,78 @@ function select(execute, type, options) {
         });
     });
 }
+function editInventory(execute) {
+    var cmd = 'test ! -e ' + q(CACHE_PATHS[1]) + ' && test -f ' + q(CACHE_PATHS[0]) + ' && test ! -L ' + q(CACHE_PATHS[0]) +
+        ' && test "$(stat -c %s ' + q(CACHE_PATHS[0]) + ')" -le 8192 || exit 1; ' +
+        'head -c 8193 ' + q(CACHE_PATHS[0]) + ' | base64 | tr -d "\\n"; echo; ' +
+        'for i in /usr/share/resources/image/icon/r_icon_device/r_icon_device_l_*.png; do [ -f "$i" ] && [ ! -L "$i" ] && echo "$i"; done; true';
+    return execute(cmd, 5000).then(function (r) {
+        var lines = resultOk(r, 'Editing requires a single Kant-M2 Home cache').split(/\r?\n/);
+        var bytes = new Buffer(lines.shift(), 'base64');
+        if (bytes.length > 8192) throw Error('Unsupported cache size');
+        var data = JSON.parse(bytes.toString('utf8'));
+        var icons = lines.filter(function (p) { return KANT_ICON.test(p) && sourceIconOk(p); });
+        if (!icons.length) throw Error('No supported Samsung icons found');
+        return {bytes:bytes, data:data, icons:icons};
+    });
+}
+function editRows(data, type) {
+    if (!validType('hdmi', type)) throw Error('Invalid HDMI input');
+    var key = 'HDMI' + (type - 12);
+    var rows = [data[key], data[key + '/0']].filter(function (v) { return v && v.SourceType === type; });
+    if (!rows.length) throw Error('HDMI input not found in Samsung Home');
+    return rows;
+}
+function metaOptions(execute, type) {
+    return editInventory(execute).then(function (inv) {
+        var row = editRows(inv.data, type)[0];
+        return {icons:inv.icons, revision:cacheWriter.revision(inv.bytes), name:clean(row.EditName || row.DetectedName, 'HDMI ' + (type - 12)),
+            iconPath:inv.icons.indexOf(row.IconPath) >= 0 ? row.IconPath : ''};
+    });
+}
+var editing = false;
+function setMeta(execute, type, meta) {
+    if (editing) return Promise.reject(Error('An input edit is in progress'));
+    editing = true;
+    function finish() { editing = false; }
+    return Promise.resolve().then(function () { return editInventory(execute); }).then(function (inv) {
+        if (!meta || meta.revision !== cacheWriter.revision(inv.bytes)) throw Error('Samsung inputs changed. Reopen the editor.');
+        var name = clean(meta.name, '');
+        if (!name || /^(?:__proto__|prototype|constructor)$/.test(name)) throw Error('Invalid input name');
+        if (meta.iconPath && inv.icons.indexOf(meta.iconPath) < 0) throw Error('Unknown device icon');
+        editRows(inv.data, type).forEach(function (row) {
+            // Samsung leaves OrgIconPath intact and maps the edited label to the chosen icon.
+            if (!row.EditIconPath || typeof row.EditIconPath !== 'object' || Array.isArray(row.EditIconPath)) throw Error('Unknown Home cache format');
+            if (meta.iconPath) {
+                row.IconPath = meta.iconPath;
+                ['LauncherFocusedIconPath','LauncherUnfocusedIconPath'].forEach(function (field) {
+                    if (Object.prototype.hasOwnProperty.call(row, field)) row[field] = meta.iconPath;
+                });
+            }
+            if (row.IconPath) row.EditIconPath[name] = row.IconPath;
+            row.EditName = name;
+        });
+        var next = new Buffer(JSON.stringify(inv.data), 'utf8');
+        return cacheWriter.replace(execute, inv.bytes, next).then(function () {
+            return editInventory(execute).then(function (check) {
+                if (!check.bytes.equals(next)) throw Error('Samsung Home changed the cache. Refresh inputs.');
+                return {ok:true, name:name};
+            });
+        }).catch(function (error) {
+            // Compare-and-swap rollback cannot overwrite a concurrent Home edit.
+            return editInventory(execute).then(function (current) {
+                if (current.bytes.equals(inv.bytes)) return;
+                if (!current.bytes.equals(next)) throw Error('Samsung inputs changed. Concurrent edit preserved.');
+                return cacheWriter.replace(execute, next, inv.bytes).then(function () {
+                    return editInventory(execute).then(function (restored) {
+                        if (!restored.bytes.equals(inv.bytes)) throw Error('Could not verify restoration. Check Samsung Sources.');
+                    });
+                });
+            }).then(function () { throw error; });
+        });
+    }).then(function (value) { finish(); return value; }, function (e) { finish(); throw e; });
+}
 function typeForKey(key) { var m = INPUT_KEY_RE.exec(String(key || '')); return m ? +m[1] : null; }
 module.exports = {deviceTwins: deviceTwins, normalize: normalize, mergeCaches: mergeCaches, newestWins: newestWins, isMonitor: isMonitor, sourceIconOk: sourceIconOk,
     read: read, select: select, readCurrent: readCurrent, parseCurrent: parseCurrent, readCommand: readCommand, parseRead: parseRead,
-    command: command, typeForKey: typeForKey};
+    command: command, typeForKey: typeForKey, metaOptions:metaOptions, setMeta:setMeta, kantArtwork:kantArtwork};

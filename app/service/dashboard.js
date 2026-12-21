@@ -551,8 +551,22 @@ function loadInputChoices(fresh){
 function renderInputChoices(){
  var d=inputChoices,items=d.items||[],current=items.filter(function(x){return x.sourceType===d.currentSourceType})[0];
  var body=d.error?'<p class="notice">Could not read inputs: '+esc(d.error)+'</p>':!items.length?'<p class="notice">No inputs reported yet.</p>':'<p class="notice">Current input: '+esc(current?current.label:'Unknown')+'</p><div class="row">'+items.map(function(x){return '<button data-input-source="'+x.sourceType+'" aria-pressed="'+(x.sourceType===d.currentSourceType?'true':'false')+'" '+(inputSelectionBusy?'disabled':'')+'>'+esc(x.label)+'</button>'}).join('')+'</div>';
- return '<div class="panel"><h2>Inputs</h2>'+body+'<div class="row"><button data-refresh-inputs '+(inputSelectionBusy?'disabled':'')+'>Refresh inputs</button></div></div>';
+ var edits=items.filter(function(x){return d.canEditHdmi&&x.family==='hdmi'&&x.present}).map(function(x){return '<button data-edit-hdmi="'+x.sourceType+'">Edit '+esc(x.inputLabel||x.label)+'</button>'}).join('');
+ return '<div class="panel"><h2>Inputs</h2>'+body+'<div class="row"><button data-refresh-inputs '+(inputSelectionBusy?'disabled':'')+'>Refresh inputs</button>'+edits+'</div><div id="hdmiEditor"></div></div>';
 }
+document.addEventListener('click',function(e){
+ var button=e.target.closest('[data-edit-hdmi]');if(!button)return;
+ var type=Number(button.dataset.editHdmi),box=$('hdmiEditor');box.textContent='Reading Samsung icons…';
+ api('/inputs',{action:'options',sourceType:type}).then(function(d){
+  if(!d.icons)throw Error(d.error||'No icons available');
+  box.innerHTML='<form class="panel"><h3>HDMI '+(type-12)+'</h3><div class="row"><label>Name <input required maxlength="40"></label><label>Icon <select><option value="">Keep current icon</option>'+d.icons.map(function(p){return '<option value="'+esc(p)+'">'+esc(p.split('r_icon_device_l_').pop().slice(0,-4).replace(/_/g,' '))+'</option>'}).join('')+'</select></label><button>Save</button><button type="button">Cancel</button></div><p role="status">Reopen Samsung Home → Sources after saving.</p></form>';
+  var form=box.querySelector('form'),name=form.querySelector('input'),icon=form.querySelector('select');name.value=d.name;icon.value=d.iconPath;name.focus();
+  form.querySelector('[type=button]').onclick=function(){box.textContent=''};
+  form.onsubmit=function(event){event.preventDefault();var save=form.querySelector('button');save.disabled=true;
+  api('/inputs',{action:'edit',sourceType:type,revision:d.revision,name:name.value,iconPath:icon.value}).then(function(r){if(!r.ok)throw Error(r.error);return loadInputChoices(true)}).catch(function(err){save.disabled=false;form.querySelector('p').textContent=err.message});
+  };
+ }).catch(function(err){box.textContent=err.message});
+});
 function selectInputChoice(type,button){
  if(inputSelectionBusy)return Promise.resolve(false);
  var item=(inputChoices.items||[]).filter(function(x){return x.sourceType===type})[0];if(!item){say('That input is no longer available. Refresh inputs.');return Promise.resolve(false)}

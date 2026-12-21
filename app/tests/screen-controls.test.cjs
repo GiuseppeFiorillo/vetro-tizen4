@@ -34,6 +34,13 @@ async function gate() {
   assert.equal((await call('POST', '/screen/control', {ip: stranger.ip, headers: {host: stranger.headers.host}})).handled, false, 'a plain LAN client with no Origin behaves as it does for every other route when pairing is off');
   assert.equal((await call('POST', '/screen/control', {ip: stranger.ip, headers: {origin: 'http://evil.example', host: stranger.headers.host}})).code, 403, 'a web page from another site is refused');
   assert.equal((await call('POST', '/screen/control', tv)).handled, false, 'the TV itself may');
+  const widget = {ip:'127.0.0.1', headers:{host:'127.0.0.1:8099',origin:'file://','access-control-request-method':'POST'}};
+  assert.equal((await call('OPTIONS','/screen/control',widget)).handled,false);
+  assert.equal((await call('POST','/screen/control',widget)).handled,false);
+  assert.equal((await call('POST','/screen/control',{...widget,ip:stranger.ip})).code,403);
+  assert.equal((await call('POST','/screen/control',{...widget,headers:{...widget.headers,origin:'https://other.example'}})).code,403);
+  assert.equal((await call('POST','/screen/control',{...widget,headers:{...widget.headers,host:'other.example'}})).code,403);
+  assert.equal((await call('POST','/exec',widget)).code,403);
   auth.setPairingEnabled(true);
   assert.equal((await call('GET', '/screen/controls', stranger)).code, 401, 'pairing on: an unpaired page reads nothing either');
   assert.equal((await call('POST', '/screen/control', stranger)).code, 401);
@@ -197,6 +204,32 @@ async function tiles() {
 // ---- the update the service fetches itself -------------------------------------------------------------------------
 async function update() {
   const sha = 'a'.repeat(64);
+  // Legacy Node may not include the system's ISRG root. Never relax TLS or
+  // retry a host mismatch. These tests do not contact the network.
+  const https = require('https'), originalGet = https.get, originalRead = fs.readFileSync;
+  const github = 'https://raw.githubusercontent.com/example/project/updates/';
+  let requests = [], code = 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY';
+  try {
+    fs.readFileSync = (p,...args) => p === '/usr/share/ca-certificates/certs/4042bcee.0' ? 'fixture-root' : originalRead(p,...args);
+    https.get = opts => {
+      requests.push({...opts});
+      const req = new EventEmitter();req.abort = () => {};
+      process.nextTick(()=>req.emit('error',Object.assign(Error('fixture TLS error'),{code})));
+      return req;
+    };
+    const check = source => new Controls(fakes({source})).act({id:'update',step:'check'});
+    await assert.rejects(check(github),/fixture TLS error/);
+    assert.equal(requests.length,2);
+    assert.equal(requests[0].ca,undefined);
+    assert.equal(requests[1].ca,'fixture-root');
+    assert.equal(requests[1].rejectUnauthorized,true);
+    requests=[];
+    await assert.rejects(check('https://other.example/'),/fixture TLS error/);
+    assert.equal(requests.length,1);
+    code='ERR_TLS_CERT_ALTNAME_INVALID';requests=[];
+    await assert.rejects(check(github),/fixture TLS error/);
+    assert.equal(requests.length,1);
+  } finally { https.get=originalGet;fs.readFileSync=originalRead; }
   const files = {'/update-index.json': JSON.stringify({version: '0.5.2', file: 'vetro-update-0.5.2.json', sha256: sha, shell: 1}), '/vetro-update-0.5.2.json': '{"bundle":true}'};
   let hits = [];
   const server = http.createServer((req, res) => {

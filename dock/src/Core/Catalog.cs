@@ -161,8 +161,18 @@ namespace Launcher.Core
                 if (!ok) return false;
             }
             foreach (string root in IconRoots) if (s.StartsWith(root, StringComparison.Ordinal)) return true;
+            foreach (string prefix in KantArtworkPrefixes)
+            {
+                if (!s.StartsWith(prefix, StringComparison.Ordinal) || s.Length <= prefix.Length + 4) continue;
+                return s.IndexOf('/', prefix.Length) < 0 && s.IndexOf('.', prefix.Length) == s.Length - 4;
+            }
             return false;
         }
+
+        private static readonly string[] KantArtworkPrefixes = {
+            "/opt/usr/home/owner/.canalysis/Icon/Source/source_icon_",
+            "/usr/share/resources/image/icon/r_icon_device/r_icon_device_l_"
+        };
 
         /// <summary>A physical source icon from Samsung's installed package resources. SVG and WebP are valid for tv-viewer even
         /// though the dock's own artwork renderer accepts PNG only.</summary>
@@ -170,7 +180,9 @@ namespace Launcher.Core
         {
             if (s == null || s.Length == 0 || s.Length > 240) return false;
             if (!(s.EndsWith(".png", StringComparison.Ordinal) || s.EndsWith(".svg", StringComparison.Ordinal) || s.EndsWith(".webp", StringComparison.Ordinal))) return false;
-            if (!(s.StartsWith("/usr/apps/", StringComparison.Ordinal) || s.StartsWith("/opt/usr/apps/", StringComparison.Ordinal))) return false;
+            const string kant = "/usr/share/resources/image/icon/r_icon_device/r_icon_device_l_";
+            bool kantIcon = s.StartsWith(kant, StringComparison.Ordinal) && s.EndsWith(".png", StringComparison.Ordinal) && s.IndexOf('/', kant.Length) < 0;
+            if (!(kantIcon || s.StartsWith("/usr/apps/", StringComparison.Ordinal) || s.StartsWith("/opt/usr/apps/", StringComparison.Ordinal))) return false;
             if (s.Contains("..") || s.Contains("//")) return false;
             foreach (char c in s)
             {

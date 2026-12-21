@@ -13,6 +13,22 @@ namespace Launcher.Native
     internal static class Sound
     {
         private const string Lib = "libcapi-media-sound-manager-tv.so.0";
+        [DllImport("libvconf.so.0", EntryPoint = "vconf_get_str")]
+        private static extern IntPtr GetString(string key);
+        [DllImport("libc.so.6", EntryPoint = "free")]
+        private static extern void Free(IntPtr value);
+
+        public static string HomeSource()
+        {
+            try
+            {
+                IntPtr p = GetString("memory/eden/source/current_source");
+                if (p == IntPtr.Zero) return null;
+                try { return Marshal.PtrToStringAnsi(p); }
+                finally { Free(p); }
+            }
+            catch (Exception) { return null; }
+        }
         [DllImport(Lib, EntryPoint = "sound_manager_get_master_volume")] private static extern int GetVolume(out int value);
         [DllImport(Lib, EntryPoint = "sound_manager_set_master_volume")] private static extern int SetVolume(int value);
         [DllImport(Lib, EntryPoint = "sound_manager_get_speaker_selection")] private static extern int GetSpeaker(out int type);

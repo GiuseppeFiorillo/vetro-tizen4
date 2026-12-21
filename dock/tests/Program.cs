@@ -1002,6 +1002,9 @@ namespace Launcher.Tests
                 T.True(Catalog.ValidIconPath("/opt/usr/apps/pkg/shared/res/icon.png"), "package icon accepted");
                 T.True(Catalog.ValidIconPath("/usr/apps/com.samsung.x/shared/res/a-b_c.png"), "system package icon accepted");
                 T.True(Catalog.ValidIconPath("/usr/share/canalysis/Icon/Launcher/2K/launcher_xbox360_n.png"), "Samsung's device picture of an input accepted");
+                T.True(Catalog.ValidIconPath("/opt/usr/home/owner/.canalysis/Icon/Source/source_icon_appletv.png"), "Kant source image");
+                T.True(Catalog.ValidIconPath("/usr/share/resources/image/icon/r_icon_device/r_icon_device_l_discplayer.png"), "Kant device image");
+                T.True(!Catalog.ValidIconPath("/opt/usr/home/owner/.canalysis/Icon/Source/source_icon_other/private.png"), "Kant source subdirectory refused");
                 T.True(!Catalog.ValidIconPath("/usr/share/canalysis/x.png"), "only canalysis' Icon folder");
                 T.True(!Catalog.ValidIconPath("/etc/passwd"), "outside the icon places");
                 T.True(!Catalog.ValidIconPath("/opt/usr/apps/../../etc/x.png"), "no parent directories");

@@ -50,11 +50,63 @@ namespace Launcher.Ui
 
         public void Show(int volume, bool muted)
         {
+            Show(volume, muted, null);
+        }
+
+        private bool _receiver, _moving;
+        private int _displayed, _from, _target;
+        private double _moveAt, _duration;
+
+        public void ShowReceiver(int level, bool muted) { Show(level, muted, null, true); }
+
+        public void CorrectReceiver(int level, bool muted)
+        {
+            double now = Efl.ecore_time_get();
+            if (!_receiver || !_shown || now >= _until || (_target == level && _muted == muted)) return;
+            // Do not renew the hold or reopen a dismissed pill on late feedback.
+            MoveReceiver(level, muted, now, 0.26);
+            CancelHold();
+            if (_animator == IntPtr.Zero) _animator = Efl.ecore_animator_add(_tick, IntPtr.Zero);
+        }
+
+        private void MoveReceiver(int level, bool muted, double now, double duration)
+        {
+            _from = _displayed;
+            _target = level;
+            _moveAt = now;
+            _duration = duration;
+            _moving = !VolumeFade.Instant && _from != level;
+            if (!_moving) _displayed = level;
+            Update(_displayed, muted, null, true);
+        }
+
+        public void Dismiss()
+        {
+            if (!_shown) return;
+            _shown = false;
+            CancelHold();
+            Efl.evas_object_hide(_win);
+        }
+
+        public void ShowRelative(Command key, bool muted)
+        {
+            Show(0, muted, key == Command.VolUp ? "+" : key == Command.VolDown ? "\u2212" : muted ? "\u2014" : "On");
+        }
+
+        private void Show(int volume, bool muted, string direction, bool receiver = false)
+        {
             if (!Build()) return;
             int offset = VolumeScreenProbe.Offset;
             if (offset != _edgeOffset) { _edgeOffset = offset; Efl.evas_object_move(_win, _p.WinX + offset, _p.WinY); }
-            Update(volume, muted);
             double now = Efl.ecore_time_get();
+            if (receiver && _receiver && _shown) MoveReceiver(volume, muted, now, 0.12);
+            else
+            {
+                _moving = false;
+                _displayed = _target = volume;
+                Update(volume, muted, direction, receiver);
+            }
+            _receiver = receiver;
             _until = now + HoldSeconds;
             if (!_shown)
             {
@@ -163,26 +215,28 @@ namespace Launcher.Ui
             return img;
         }
 
-        private void Update(int volume, bool muted)
+        private void Update(int volume, bool muted, string direction, bool receiver)
         {
             _muted = muted;
-            _fillLength = VolumeModel.FillHeight(volume, muted, _p.Vertical ? _p.TrackH : _p.TrackW);
+            int length = _p.Vertical ? _p.TrackH : _p.TrackW;
+            _fillLength = direction == null ? VolumeModel.FillHeight(volume, muted, length) : direction == "+" || direction == "\u2212" ? length / 2 : 0;
+            int shift = direction == "+" ? length - _fillLength : 0;
             int ox = _p.WinX, oy = _p.WinY;
             if (_fillLength > 0)
             {
                 if (_p.Vertical)
                 {
-                    Efl.evas_object_move(_clip, _p.TrackX - ox, _p.TrackY + _p.TrackH - _fillLength - oy);
+                    Efl.evas_object_move(_clip, _p.TrackX - ox, _p.TrackY + _p.TrackH - _fillLength - oy - shift);
                     Efl.evas_object_resize(_clip, _p.TrackW, _fillLength);
                 }
                 else
                 {
-                    Efl.evas_object_move(_clip, _p.TrackX - ox, _p.TrackY - oy);
+                    Efl.evas_object_move(_clip, _p.TrackX - ox + shift, _p.TrackY - oy);
                     Efl.evas_object_resize(_clip, _fillLength, _p.TrackH);
                 }
             }
-            _iconLevel = VolumeModel.IconLevel(volume, muted);
-            Efl.evas_object_text_text_set(_num, muted ? "\u2014" : volume.ToString());
+            _iconLevel = direction != null && !muted ? (direction == "+" ? 2 : 1) : VolumeModel.IconLevel(volume, muted);
+            Efl.evas_object_text_text_set(_num, direction ?? (muted && !receiver ? "\u2014" : volume.ToString()));
             int w = Efl.evas_object_text_horiz_advance_get(_num), h = Efl.evas_object_text_vert_advance_get(_num);
             int nx = _p.Vertical ? _p.NumberCenterX - w / 2 : _p.NumberRight - w;
             Efl.evas_object_move(_num, nx - ox, _p.NumberCenterY - h / 2 - oy);
@@ -212,6 +266,7 @@ namespace Launcher.Ui
 
         private byte Tick(IntPtr data)
         {
+            if (!_shown) { _animator = IntPtr.Zero; return 0; }
             try
             {
                 double now = Efl.ecore_time_get();
@@ -224,10 +279,16 @@ namespace Launcher.Ui
                     if (Probe != null) Probe.Cancel();
                     return 0;
                 }
+                if (_moving)
+                {
+                    int next = VolumeModel.EaseReceiver(_from, _target, (now - _moveAt) / _duration);
+                    if (next != _displayed) { _displayed = next; Update(next, _muted, null, true); }
+                    _moving = next != _target;
+                }
                 Apply(a);
                 bool holding = VolumeFade.Holding(a, now, _until);
                 if (Probe != null && Probe.Active) { string line = Probe.Tick(now, a >= 1.0); if (line != null) _log(line); }
-                if (!holding) return 1;
+                if (!holding || _moving) return 1;
                 // Full and held: every frame until the fade-out would draw the same bar. A one-shot timer brings the animator back then.
                 _animator = IntPtr.Zero;
                 CancelHold();

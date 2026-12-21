@@ -1,0 +1,6 @@
+{
+  "id":"audio-lock", "name":"Receiver lock", "version":"1.0.0", "apiVersion":1,
+  "main":"index.js", "permissions":["exec"], "ui":{"label":"Audio output"},
+  "controlCenter":{"label":"Force receiver"},
+  "description":"Keep audio on the HDMI receiver on Kant-M2. Off by default."
+}

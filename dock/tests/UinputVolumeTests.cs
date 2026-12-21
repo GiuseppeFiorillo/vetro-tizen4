@@ -46,13 +46,73 @@ namespace Launcher.Tests
         }
         public static void Run()
         {
-            T.Run("Kant-M2 Bluetooth: raw volume events, reuse, release and failure cleanup", () =>
+            T.Run("Receiver estimates follow each key and settle without overshoot", () =>
+            {
+                T.Eq(VolumeModel.EstimateReceiver(54, Command.VolUp), 59, "up step");
+                T.Eq(VolumeModel.EstimateReceiver(54, Command.VolDown), 49, "down step");
+                T.Eq(VolumeModel.EstimateReceiver(54, Command.VolMute), 54, "mute keeps level");
+                T.Eq(VolumeModel.EstimateReceiver(2, Command.VolDown), 0, "minimum");
+                T.Eq(VolumeModel.EstimateReceiver(99, Command.VolUp), 100, "maximum");
+                foreach (int target in new[] { 10, 90 })
+                {
+                    int prior = 50;
+                    for (int i = 0; i <= 12; i++)
+                    {
+                        int next = VolumeModel.EaseReceiver(50, target, i / 10.0);
+                        T.True(target < 50 ? next >= target && next <= prior : next <= target && next >= prior, "monotonic correction");
+                        prior = next;
+                    }
+                    T.Eq(prior, target, "final level");
+                }
+            });
+            T.Run("Receiver status: validate reported levels, keep mute separate", () =>
+            {
+                int level;
+                bool muted;
+                T.True(VolumeModel.TryReceiverStatus("74 1", out level, out muted) && level == 74 && muted, "muted at 74");
+                T.True(VolumeModel.TryReceiverStatus("74 0\n", out level, out muted) && level == 74 && !muted, "unmuted at 74");
+                T.True(VolumeModel.TryReceiverStatus("0 0", out level, out muted) && level == 0 && !muted, "reported silence");
+                T.True(VolumeModel.TryReceiverStatus("100 0", out level, out muted) && level == 100, "full scale");
+                T.True(VolumeModel.TryReceiverStatus("? 1", out level, out muted) && level == -1 && muted, "unknown level but known mute");
+                foreach (string input in new[] {null,"","-9 0","101 0","127 1","50 2","50","50 0 1","{}"})
+                    T.True(!VolumeModel.TryReceiverStatus(input, out level, out muted), "no fake receiver level");
+            });
+            T.Run("Receiver pill follows the active HDMI port, not the sound route alone", () =>
+            {
+                const string home = "{\"source_type\":\"tv-service\",\"uuid\":\"SOURCE_TYPE_HDMI4\"}";
+                T.True(VolumeModel.IsReceiverInput(-1, home, 4), "Kant unknown numeric source and HDMI4 in Home");
+                T.True(VolumeModel.IsReceiverInput(16, null, 4), "HDMI4 receiver");
+                T.True(VolumeModel.IsReceiverInput(14, null, 2), "receiver moved to HDMI2");
+                T.True(!VolumeModel.IsReceiverInput(15, home, 4), "known HDMI3 overrides stale Home");
+                T.True(!VolumeModel.IsReceiverInput(0, home, 4), "TV input");
+                T.True(!VolumeModel.IsReceiverInput(-1, null, 0), "unknown input and receiver");
+                T.True(!VolumeModel.IsReceiverInput(-1, home.Replace("HDMI4", "HDMI40"), 4), "malformed port");
+                bool muted = VolumeModel.AfterReceiverKey(false, Command.VolMute);
+                T.True(muted && !VolumeModel.AfterReceiverKey(muted, Command.VolMute), "mute then unmute");
+                T.True(!VolumeModel.AfterReceiverKey(muted, Command.VolUp), "volume step clears mute hint");
+            });
+            T.Run("Kant-M2 CEC: only receiver keys, release exactly once, no duplicate mute", () =>
+            {
+                T.Eq(BitConverter.ToString(ReceiverVolume.Press(Command.VolUp)), "FF-FE-03-05-44-41-03", "up");
+                T.Eq(BitConverter.ToString(ReceiverVolume.Press(Command.VolDown)), "FF-FE-03-05-44-42-00", "down");
+                T.True(ReceiverVolume.Press(Command.Pad) == null, "no other commands");
+                var writes = new List<string>();
+                var result = ReceiverVolume.Send(Command.VolMute, bytes => {
+                    writes.Add(BitConverter.ToString(bytes));return writes.Count == 1 ? bytes.Length : -1;
+                }, () => {});
+                T.Eq(string.Join(" ", writes), "FF-FE-03-05-44-43-01 FF-FE-02-05-45-42", "mute then release");
+                T.True(result == ReceiverVolume.Result.Incomplete, "no fallback after mute press");
+                T.True(ReceiverVolume.Send(Command.VolUp, b => -1, () => {}) == ReceiverVolume.Result.Unavailable, "fallback before press");
+            });
+            T.Run("Kant-M2 external outputs: raw volume events, reuse, release and failure cleanup", () =>
             {
                 for (int output = -1; output <= 20; output++)
                 {
-                    T.Eq(OutputPickerModel.UseRawBluetoothVolume(output, false), output == 5 || output == 6, "legacy Bluetooth only");
-                    T.True(!OutputPickerModel.UseRawBluetoothVolume(output, true), "modern tool route unchanged");
+                    T.Eq(OutputPickerModel.UseRawVolume(output, false), !OutputPickerModel.VetroSetsLevel(output), "legacy external routes");
+                    T.True(!OutputPickerModel.UseRawVolume(output, true), "modern tool route unchanged");
                 }
+                foreach (int receiver in new[] { 2, 8, 12, 17 })
+                    T.True(OutputPickerModel.UseRawVolume(receiver, false), "ARC uses relative keys");
                 T.Eq(InputDevices.RemoteNodes("N: Name=\"Vetro Volume\"\nH: Handlers=event99\n\n").Count, 0, "launcher does not read its injected volume keys again");
                 foreach (int width in new[] { 4, 8 })
                 {

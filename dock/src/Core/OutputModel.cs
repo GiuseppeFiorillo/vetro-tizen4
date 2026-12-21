@@ -50,12 +50,10 @@ namespace Launcher.Core
         /// <summary>The sound output reads as Bluetooth headphones (5, or 6 which Samsung's list reads as 5); -1 when it could not be read.</summary>
         public static bool IsBluetoothSelection(int selection) { return selection == 5 || selection == 6; }
 
-        // On older TVs the WM key message does not reach Samsung's Bluetooth
-        // volume handler. Do not change the established route on modern TVs,
-        // HDMI/optical, wired outputs, Wi-Fi or the TV speakers.
-        public static bool UseRawBluetoothVolume(int selection, bool hasKeyTool)
+        // Legacy WM accepts keys without delivering them to Samsung's external volume handler.
+        public static bool UseRawVolume(int selection, bool hasKeyTool)
         {
-            return !hasKeyTool && IsBluetoothSelection(selection);
+            return !hasKeyTool && !VetroSetsLevel(selection);
         }
 
         /// <summary>
