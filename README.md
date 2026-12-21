@@ -13,7 +13,7 @@
 
 A fork of [Vetro](https://github.com/andrearicci93/vetro) for Samsung's 2018 Kant-M2 TVs. Manage installed apps, privacy settings and remote shortcuts from a browser, with an optional lightweight launcher and a root daemon that can start automatically with the TV.
 
-This fork has been tested on **Samsung QE49Q6FNA, Tizen 4, firmware T-KTM2DEUC-1400.2**. Other Tizen 4 models and firmware versions have not been validated. For newer TVs, start with the [upstream project](https://github.com/andrearicci93/vetro).
+This fork has been tested on two Kant-M2 sets: **Samsung QE49Q6FNA, Tizen 4, firmware T-KTM2DEUC-1400.2** and **Samsung QE65Q7FNA (Q7FN, model code `18_KANTM2_QTV`), Tizen 4.0** (European unit; exact firmware build not recorded). Other Tizen 4 models and firmware versions have not been validated. For newer TVs, start with the [upstream project](https://github.com/andrearicci93/vetro).
 
 [Installation guide](app/docs/INSTALLATION.md) · [Root persistence](kant-m2-root/README.md) · [Development](docs/DEVELOPMENT.md) · [Security](SECURITY.md)
 
@@ -124,7 +124,9 @@ Vetro Live TV includes a corerun 2.0 build compiled against the Kant-M2 firmware
 
 **Not included yet:** upstream Quick boot and the early/full firmware-update lock. Quick boot is deferred to a future update and must be reconciled with the existing Kant-M2 boot hook before enabling it. This release's firmware switch only changes Samsung's Auto update setting; it does not block all firmware-update routes. The Tizen 10 `vddebugmenu` root backend is outside this fork's scope. The existing boot hook, root daemon and signed update channel remain unchanged.
 
-The boot hook has been observed starting the root daemon after a cold boot without the USB stick on the tested TV. This is a result for that device and firmware, not a guarantee for other sets. Memory figures and compatibility reports in inherited upstream documents refer to their stated hardware; they are not performance claims for this port.
+The boot hook has been observed starting the root daemon after a cold boot without the USB stick on both tested sets (QE49Q6FNA and QE65Q7FNA). This is a result for those devices and firmware, not a guarantee for other sets. Memory figures and compatibility reports in inherited upstream documents refer to their stated hardware; they are not performance claims for this port.
+
+On the QE65Q7FNA, an app's loopback (`127.0.0.1`) connection to a local service was unreliable, so Vetro's on-TV page uses the `#122` fallback to the TV's own LAN address. Status and probe reads work there, but the on-screen quick-control buttons send a `POST` whose browser `Origin` is neither opaque (`null`) nor the LAN address Vetro answers on, so the dashboard's same-origin guard refuses them (*"Use an IP address or localhost with a matching browser origin"*). On this set, open the dashboard from a browser pointed at the TV's IP and port, where the page `Origin` matches the host and the controls work; the packaged on-TV widget would need a Vetro-side change to pair or send a matching `Origin` on such firmware.
 
 ## Installation
 
